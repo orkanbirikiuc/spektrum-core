@@ -1,0 +1,27 @@
+/* The design language in one place. Components read these and define no colours or sizes of their own. */
+:root {
+  color-scheme: light dark;
+
+  --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --text-size: 13px;
+  --line-height: 1.6;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --titlebar-height: 28px;
+
+  --bg: light-dark(#ffffff, #1c1c1e);
+  --fg: light-dark(#2c2c2e, #d7d7db);
+  --fg-strong: light-dark(#000000, #ffffff);
+  --fg-muted: light-dark(#6e6e73, #98989f);
+  --fg-faint: light-dark(#aeaeb2, #5d5d63);
+  --fg-code: light-dark(#7a4a1d, #d7b594);
+  --accent: light-dark(#0b62c4, #62aefc);
+  --selection: light-dark(rgb(10 132 255 / 0.22), rgb(10 132 255 / 0.4));
+}
