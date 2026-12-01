@@ -1,0 +1,73 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod platform;
+
+const LABEL: &str = "main";
+
+static PLACED: AtomicBool = AtomicBool::new(false);
+
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+        .title("spektrum")
+        .inner_size(720.0, 480.0)
+        .min_inner_size(320.0, 160.0)
+        .visible(false)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true);
+    let window = platform::build(builder)?;
+
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            hide(&handle);
+        }
+    });
+    Ok(())
+}
+
+pub fn show(app: &AppHandle) {
+    on_main(app, reveal);
+}
+
+pub fn hide(app: &AppHandle) {
+    on_main(app, platform::hide);
+}
+
+pub fn toggle(app: &AppHandle) {
+    on_main(app, |window| {
+        let active = window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false);
+        if active {
+            platform::hide(window);
+        } else {
+            reveal(window);
+        }
+    });
+}
+
+#[tauri::command]
+pub fn hide_window(app: AppHandle) {
+    hide(&app);
+}
+
+fn reveal(window: &WebviewWindow) {
+    let first = !PLACED.swap(true, Ordering::Relaxed);
+    platform::place(window, first);
+    platform::show(window);
+}
+
+// Native window calls are only valid on the main thread.
+fn on_main(app: &AppHandle, action: impl FnOnce(&WebviewWindow) + Send + 'static) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(LABEL) {
+            action(&window);
+        }
+    });
+}
