@@ -6,8 +6,8 @@ Owns: the whole client app, until the work is large enough to split.
 The first slice is built and waits at the gate: the owner has not yet run the bar on either machine.
 
 - Scaffold: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest. npm. A Cargo workspace at the root so `cargo check` runs from there.
-- `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`.
-- Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Space` (Option+Space on the Mac), always on top, moved to the display under the pointer when summoned from another display.
+- `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. It passes on both, and a Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
+- Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Space` (Option+Space on the Mac), always on top, moved to the display under the pointer when summoned from another display. A click into it while another app has the keyboard lands in the editor. Its native background follows the system appearance.
   - macOS: a non-activating NSPanel through tauri-nspanel 2.1.1 from crates.io, so spektrum never becomes the active app.
   - Windows: remembers the foreground window on show and hands the foreground back before hiding. Reapplies the tool-window style after each show to stay out of Alt+Tab.
 - Tray: Show and Quit. If the shortcut cannot be registered the menu says so.
@@ -31,8 +31,8 @@ Observed, cause not established:
 - At the moment the window gains focus the webview reports `visibilityState` hidden, and visible 150 ms later. Whether that is seen as a delay is for the owner's eye.
 - Around the first test launch the front app changed from Safari to Ghostty. Two repeats showed no change. The trigger was a second instance started from Ghostty, not the shortcut, and the owner was using the machine.
 
-Windows: nothing has run. The code type-checks for the Windows target. Still unverified from before any code was written:
-- Showing a hidden WebView2 window may flash white or lag.
+Windows: the app builds and bundles in CI, and nothing has run. Still unverified from before any code was written:
+- Showing a hidden WebView2 window may flash white or lag. The native background now matches the theme, which is untested as a remedy.
 - A shortcut held by another app can fail to register without an error.
 Unverified, new: whether the tool-window style applied after show keeps the window out of Alt+Tab, and whether an undecorated tool window keeps Windows 11 rounded corners.
 
