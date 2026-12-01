@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Type-checks the Windows build from the Mac, to catch errors before a CI round trip.
+# Nothing is linked. tauri-build wants a resource compiler, so an empty stand-in answers for llvm-rc.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+stub="$(mktemp -d)"
+trap 'rm -rf "$stub"' EXIT
+cat > "$stub/llvm-rc" <<'STUB'
+#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "/?" ]; then
+    echo "OVERVIEW: LLVM Resource Converter"
+    echo "  /no-preprocess"
+    exit 0
+  fi
+done
+previous=""
+for arg in "$@"; do
+  [ "$previous" = "/fo" ] && : > "$arg"
+  previous="$arg"
+done
+STUB
+chmod +x "$stub/llvm-rc"
+
+PATH="$stub:$PATH" cargo clippy --target x86_64-pc-windows-msvc -- -D warnings

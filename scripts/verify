@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The full check before handoff, also run by CI. Prints "verify: pass" or "verify: fail".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+trap 'echo; echo "verify: fail"' ERR
+step() { printf '\n== %s\n' "$1"; }
+
+step "typecheck"
+npx tsc --noEmit
+step "frontend lint"
+npx biome check
+step "frontend tests"
+npx vitest run
+step "rust format"
+cargo fmt --all --check
+step "build"
+npx tauri build --no-bundle
+step "clippy"
+cargo clippy --all-targets -- -D warnings
+step "rust tests"
+cargo test
+
+echo
+echo "verify: pass"
