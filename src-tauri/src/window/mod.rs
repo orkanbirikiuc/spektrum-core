@@ -1,6 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    window::Color,
+};
 
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
 #[cfg_attr(windows, path = "windows.rs")]
@@ -19,17 +22,31 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .maximizable(false)
         .minimizable(false)
         .always_on_top(true)
-        .skip_taskbar(true);
+        .skip_taskbar(true)
+        .accept_first_mouse(true);
     let window = platform::build(builder)?;
+    match_background(&window);
 
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
+    let this = window.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             hide(&handle);
         }
+        WindowEvent::ThemeChanged(_) => match_background(&this),
+        _ => {}
     });
     Ok(())
+}
+
+// What shows until the webview has painted. Mirrors --bg in src/styles/tokens.css.
+fn match_background(window: &WebviewWindow) {
+    let color = match window.theme() {
+        Ok(Theme::Dark) => Color(28, 28, 30, 255),
+        _ => Color(255, 255, 255, 255),
+    };
+    let _ = window.set_background_color(Some(color));
 }
 
 pub fn show(app: &AppHandle) {
