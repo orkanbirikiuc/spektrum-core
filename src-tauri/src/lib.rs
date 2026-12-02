@@ -20,8 +20,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             window::hide_window,
             measure::painted,
-            store::open_buffer,
-            store::save_buffer
+            store::open_buffers,
+            store::save_buffer,
+            store::create_buffer,
+            store::close_buffer,
+            store::reopen_buffer
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
