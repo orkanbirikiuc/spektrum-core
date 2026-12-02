@@ -3,7 +3,7 @@
 Owns: the whole client app, until the work is large enough to split.
 
 ## Now
-The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone, and its first item, tabs, is built and waits for the owner to try it.
+The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone. Its first item, tabs, is built, and the owner has tried it on both machines and finds it right. What to build next is with the owner, who asked for this scope's review first.
 
 - Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest, rusqlite with bundled SQLite. npm. A Cargo workspace at the root so `cargo check` runs from there.
 - Checks: `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
@@ -18,8 +18,10 @@ The first milestone is closed: the owner ran the loop and the store on the Mac a
 - Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
-- The owner tries tabs on both machines: the Mac build at `target/install/spektrum.app`, the Windows build from the latest `spektrum-windows` artifact. Nobody has seen the tab strip yet. This scope checked its layout by reading element positions out of a dev build, because the session has no screen-recording permission.
-- Fix what that finds, then exact restore: the active tab, cursor and scroll per tab, window size and position. It needs a migration for the per-tab view state and somewhere for the active tab and the window frame.
+Waiting on the owner's choice among the proposals under Candidates. This scope's recommended order:
+- A tab strip that scrolls sideways when the tabs outgrow it, with the + pinned, and blank tabs not surviving a restart. Small, and it finishes tabs.
+- Exact restore: the active tab, cursor and scroll per tab, window size and position. It needs a migration for the per-tab view state and somewhere for the active tab and the window frame.
+- A tab switcher: one shortcut, a list of every tab filtered by typing, closed tabs included.
 
 ## Open problems
 None open.
@@ -36,7 +38,9 @@ Not reported on in detail, so unknown rather than confirmed: showing over a full
 ## Leftovers
 - Windows idle memory and CPU are still to be recorded. The snippet is in this scope's reply of 2026-12-02 and needs the 30 second wait.
 - Tabs cannot be reordered by dragging.
-- With many tabs the strip only shrinks them, down to 44 px each. It does not scroll.
+- With many tabs the strip only shrinks them, down to 44 px each. It does not scroll. The owner wants another way than squeezing, see Candidates.
+- The owner finds the room to the right of the + button too wide. It is the 32 px kept free for dragging the window when the strip is full.
+- Blank tabs left open survive a restart, each as a row with empty text. The owner asked whether they build up.
 - Closed buffers are kept for ever. Search over closed tabs belongs to the snippets milestone, and a retention rule has not been discussed.
 - The active tab, cursor and scroll are lost on quit, and window size and position on relaunch. Exact restore is the next plan item.
 - "The display in use" is taken as the display under the pointer. The display of the focused window is the alternative, if the pointer proves the wrong signal.
@@ -67,6 +71,16 @@ For the decisions file:
 - The window is always on top while shown. Why: "stays until dismissed" beside other apps means a click elsewhere must not bury it. Raised with the owner, who did not object.
 - Cmd+Q is not bound on macOS. Why: a stray Cmd+Q would silently end a tray app and the shortcut with it. Quit is in the tray menu. Raised with the owner, who did not object.
 - A correction to keep: the macOS Edit menu (cut, copy, paste, select all) must stay in the app menu, since WKWebView handles those keys only through it. Undo and redo are left out on purpose so CodeMirror's history gets them.
+
+For the decisions file, under Intent and constraints, a fact about how the owner works: in Notepad++ they only ever opened tabs and left the old ones, passing 300 tabs many times. They call it a bad habit and want to change it now that closed tabs keep their text, but the app should stay usable with many tabs. Told to this scope on 2026-12-03.
+
+For the plan, proposed to the owner on 2026-12-03 and not yet answered:
+- Add: the tab strip scrolls sideways instead of squeezing, by swipe or wheel, with the active tab kept in view.
+- Add: a tab switcher, one shortcut that lists every tab and filters as you type. Pull "search over closed tabs" forward from the snippets milestone into it.
+- Add: blank tabs do not survive a restart, keeping one when nothing else is open.
+- Add: a backup of the database, since all the owner's text lives in that one file and sync is far off.
+- Consider: an updater once builds are signed, since every round is installed by hand on two machines.
+- Reorder: launch at login early, as a tray menu item, since it needs no settings window.
 
 For the loader:
 - Verify: the line "None of these checks exist until the app is scaffolded" no longer holds.
