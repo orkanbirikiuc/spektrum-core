@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Type-checks the Windows build from the Mac, to catch errors before a CI round trip.
-# Nothing is linked. tauri-build wants a resource compiler, so an empty stand-in answers for llvm-rc.
+# Lints the Windows build from the Mac, to catch errors before a CI round trip.
+# Nothing is linked, so the tools the build scripts call for Windows (a resource
+# compiler, a C compiler and an archiver) are stand-ins that write empty files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,6 +22,26 @@ for arg in "$@"; do
   previous="$arg"
 done
 STUB
-chmod +x "$stub/llvm-rc"
+cat > "$stub/cc" <<'STUB'
+#!/bin/sh
+previous=""
+for arg in "$@"; do
+  [ "$previous" = "-o" ] && : > "$arg"
+  previous="$arg"
+done
+STUB
+cat > "$stub/ar" <<'STUB'
+#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    -out:* | /out:* | /OUT:*) : > "${arg#*:}" ;;
+    *.a | *.lib) : > "$arg" ;;
+  esac
+done
+STUB
+chmod +x "$stub/llvm-rc" "$stub/cc" "$stub/ar"
 
-PATH="$stub:$PATH" cargo clippy --target x86_64-pc-windows-msvc -- -D warnings
+PATH="$stub:$PATH" \
+  CC_x86_64_pc_windows_msvc="$stub/cc" \
+  AR_x86_64_pc_windows_msvc="$stub/ar" \
+  cargo clippy --target x86_64-pc-windows-msvc -- -D warnings

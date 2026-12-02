@@ -1,6 +1,9 @@
 mod shortcut;
+mod store;
 mod tray;
 mod window;
+
+use tauri::Manager;
 
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -13,10 +16,18 @@ pub fn run() {
     let builder = builder.plugin(tauri_nspanel::init()).menu(edit_menu);
 
     builder
-        .invoke_handler(tauri::generate_handler![window::hide_window])
+        .invoke_handler(tauri::generate_handler![
+            window::hide_window,
+            store::open_buffer,
+            store::save_buffer
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let data = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data)?;
+            app.manage(store::Store::open(&data.join("spektrum.db"))?);
 
             let handle = app.handle();
             window::create(handle)?;
