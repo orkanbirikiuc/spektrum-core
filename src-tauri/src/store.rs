@@ -462,6 +462,25 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_the_single_buffer_build_keeps_its_text_as_the_first_tab() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(MIGRATIONS[0]).unwrap();
+        connection.pragma_update(None, "user_version", 1).unwrap();
+        connection
+            .execute(
+                "INSERT INTO buffers (id, content, revision, created_at, updated_at)
+                 VALUES ('old', 'written before tabs', 7, 1, 2)",
+                [],
+            )
+            .unwrap();
+
+        let store = Store::with(connection).unwrap();
+
+        assert_eq!(open(&store), [("written before tabs".into(), 0)]);
+        assert_eq!(row(&store, "old"), ("written before tabs".to_owned(), 7));
+    }
+
+    #[test]
     fn data_from_a_newer_build_is_refused_and_left_alone() {
         let connection = Connection::open_in_memory().unwrap();
         connection

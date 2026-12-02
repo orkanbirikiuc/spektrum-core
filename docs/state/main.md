@@ -3,50 +3,55 @@
 Owns: the whole client app, until the work is large enough to split.
 
 ## Now
-The owner has run the loop and the store on the Mac and the Windows PC and reports that everything works on both. The gate is passed and Tauri stays. What is left of the milestone is the measurements.
+The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone, and its first item, tabs, is built and waits for the owner to try it.
 
 - Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest, rusqlite with bundled SQLite. npm. A Cargo workspace at the root so `cargo check` runs from there.
 - Checks: `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
 - Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Shift+Space` (Shift+Option+Space on the Mac), always on top. It never moves by itself. The shortcut brings it to the display under the pointer and, on the Mac, to the active Space.
   - macOS: a non-activating NSPanel through tauri-nspanel 2.1.1 from crates.io, so spektrum never becomes the active app.
-  - Windows: remembers the foreground window on show and hands the foreground back before hiding. Reapplies the tool-window style after each show to stay out of Alt+Tab.
+  - Windows: remembers the foreground window on show and hands the foreground back before hiding. Reapplies the tool-window style after each show to stay out of Alt+Tab. WebView2's own shortcuts are off.
 - Tray: Show and Quit. If the shortcut cannot be registered the menu says so.
-- Editor (`src/editor/`): CodeMirror with Markdown highlighting, Esc hides.
-- Store (`src-tauri/src/store.rs`): `spektrum.db` in the app data folder, WAL mode. One table, `buffers`, with a UUIDv7 id, content, a revision counter, timestamps and a soft-delete column. Migrations are an append-only list tracked by `user_version`, and a file from a newer build is refused. The UI loads the one buffer on start and writes changes within 250 ms, and at once when the window loses focus. A failed save shows in the title bar.
+- Store (`src-tauri/src/store.rs`): `spektrum.db` in the app data folder, WAL mode. One table, `buffers`: UUIDv7 id, content, revision, timestamps, a soft-delete column and a position. Migrations are an append-only list tracked by `user_version` (now 2), and a file from a newer build is refused.
+- Tabs: an open buffer is a tab, ordered by a dense `position`. Closing soft-deletes a buffer that has text and removes a blank one. The last one closed is replaced by a fresh buffer. Reopen restores the most recently closed buffer at its old position.
+- UI (`src/`): `Workspace` (`workspace.ts`) is a plain class that owns the tabs and the one CodeMirror view. Each tab keeps its own `EditorState`, so text, selection, scroll and undo history survive switching while the app runs. React renders the tab strip from it (`TabStrip.tsx`) and hosts the view (`EditorHost.tsx`). Every app shortcut is a CodeMirror key binding in `src/editor/extensions.ts`, since the editor always has the focus: Mod+T new, Mod+W close, Mod+Shift+T reopen, Ctrl+Tab and Ctrl+Shift+Tab to switch (also Cmd+Shift+] and [ on the Mac, Ctrl+PageDown and PageUp on Windows), Mod+1 to 8 by place, Mod+9 last, Esc to hide. Changes are written within 250 ms, and at once when the window loses focus or a tab closes. A failed save or tab operation shows in the title bar.
 - Timing (`src-tauri/src/measure.rs`): with `SPEKTRUM_MEASURE` set, every show appends `shown_ms` (request to native window shown) and `painted_ms` (request to the webview's first frame) to `measure.log` in the app data folder.
 - Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
-- Collect the timing: the owner's own presses on each machine, read from `measure.log`. On the Mac the installed copy at `target/install/spektrum.app` was left running in timing mode on 2026-12-02, so its log fills as the owner uses it. On Windows the owner starts it with the variable set and sends the log and the idle numbers.
-- Record the numbers here and ask the owner to accept them. That closes the milestone.
-- Then the first release. Its breakdown into plan items is proposed under Candidates and waits for the owner.
+- The owner tries tabs on both machines: the Mac build at `target/install/spektrum.app`, the Windows build from the latest `spektrum-windows` artifact. Nobody has seen the tab strip yet. This scope checked its layout by reading element positions out of a dev build, because the session has no screen-recording permission.
+- Fix what that finds, then exact restore: the active tab, cursor and scroll per tab, window size and position. It needs a migration for the per-tab view state and somewhere for the active tab and the window frame.
 
 ## Open problems
-None open. The owner reports the bar holding on both machines.
+None open.
 
-Measured on the Mac (M-series, macOS 27, release build, hidden, 2026-12-02): 0.00 s of CPU over 30 s across all four processes. Memory footprint 27 MB for spektrum, 25 MB WebContent, 11 MB GPU, 6 MB Networking, about 69 MB together. The helpers were matched to the app by having started with it.
+Measurements, release builds, the owner's own key presses:
+- Windows PC, 20 shows: native window shown in 13.6 ms median (7.8 to 20.4), first frame in 24.6 ms median (14.4 to 56.0). Idle memory and CPU were not captured: the owner stopped the script during its 30 second sample.
+- Mac (Apple silicon, macOS 27), 4 shows: native window shown in 7.8 ms median (7.1 to 34.2), first frame in 131 ms median (100 to 137).
+- Mac idle, hidden, 30 s sample: 0.00 s of CPU across all four processes. Memory footprint 27 MB for spektrum, 25 MB WebContent, 11 MB GPU, 6 MB Networking, about 69 MB together.
 
-Timing so far comes only from a dev build, which is not the number to record: shown in 2 to 12 ms, first frame in 39 to 66 ms, one outlier at 150 ms.
+The Mac's first frame is about 100 ms later than Windows'. Evidence: at the moment the window gains focus the webview reports `visibilityState` hidden, and visible within 150 ms, and `requestAnimationFrame` does not run until then. The window itself is on screen within 10 ms, showing what it last drew. The owner reports no visible delay. Unverified: that WebKit suspends rendering for a window that is ordered out and resumes it late, and that keeping the window ordered in but invisible would avoid it.
 
 Not reported on in detail, so unknown rather than confirmed: showing over a full-screen app, a second display on the Mac (the owner has none there), Windows virtual desktops, and whether Alt+Shift+Space disturbs input-language switching on Windows with two languages installed.
 
-Observed on the Mac, cause not established: at the moment the window gains focus the webview reports `visibilityState` hidden, and visible within 150 ms. The owner has not reported a visible delay.
-
 ## Leftovers
-- Window size and position are not kept across a relaunch.
+- Windows idle memory and CPU are still to be recorded. The snippet is in this scope's reply of 2026-12-02 and needs the 30 second wait.
+- Tabs cannot be reordered by dragging.
+- With many tabs the strip only shrinks them, down to 44 px each. It does not scroll.
+- Closed buffers are kept for ever. Search over closed tabs belongs to the snippets milestone, and a retention rule has not been discussed.
+- The active tab, cursor and scroll are lost on quit, and window size and position on relaunch. Exact restore is the next plan item.
 - "The display in use" is taken as the display under the pointer. The display of the focused window is the alternative, if the pointer proves the wrong signal.
 - If the data folder or database cannot be opened, the app exits at startup with nothing shown to the owner on Windows.
 - Text typed in the last 250 ms before the process is killed is not saved. Quit from the tray cannot reach that window in practice.
-- The JS bundle is 722 kB (243 kB gzipped), mostly language packages that `@codemirror/lang-markdown` brings in. It loads once from disk and is not on the show path.
+- The JS bundle is about 730 kB (245 kB gzipped), mostly language packages that `@codemirror/lang-markdown` brings in. It loads once from disk and is not on the show path.
 - Fenced code blocks are not highlighted by language.
 - App and tray icons are placeholders (`src-tauri/icons/source/`).
-- The macOS bundle is unsigned beyond the linker's ad hoc signature (`codesign --verify --deep` complains about resources) and reports a minimum system of 10.13, the Tauri default. Signing belongs to the first release.
+- The macOS bundle is unsigned beyond the linker's ad hoc signature (`codesign --verify --deep` complains about resources) and reports a minimum system of 10.13, the Tauri default. Signing is a plan item.
 - Windows builds are x64 only.
-- The first Windows build installed under the old identifier `io.github.orkanbirikiuc.spektrum`. If the owner used the installer, that copy is uninstalled by hand.
 - A push did not start CI once (0c35b4c, 2026-12-02) and the run was started by hand with `gh workflow run CI --ref main`. Cause not established. The push before it was a docs-only force-push from another machine.
 
 ## Candidates
 For the decisions file:
+- The gate is passed: Tauri met the bar on both machines on 2026-12-02. The Wails fallback in the Tauri decision can go.
 - Lint and format with Biome. Why: typescript-eslint does not support TypeScript 7 (peer range ends below 6.1), and one fast tool covers both. Rejected: ESLint with typescript-eslint, which would hold TypeScript back a major version.
 - npm is the package manager. Why: it ships with Node and CI needs no extra setup. Rejected: pnpm and bun, which add a tool for nothing this project needs.
 - The window never moves by itself, and the shortcut brings it to where the owner is. Why: the owner found it following across desktops odd and prefers it to stay put. Decided with the owner on 2026-12-02. Rejected: joining all Spaces.
@@ -55,7 +60,10 @@ For the decisions file:
 - Dev builds have their own identifier, data folder and shortcut. Why: sessions run on the Mac where the owner's real text lives, and a dev build must not open or migrate it.
 - Migrations are a hand-written append-only list tracked by `user_version`. Why: about twenty lines, and no crate to keep in step with rusqlite. Rejected: rusqlite_migration.
 - Saving every change means within 250 ms and on losing focus, with the whole text sent from the UI. Why: a write per keystroke of a long prompt is wasted work, and the loss window is shorter than anyone can quit in.
-- The design language is a set of CSS custom properties in `src/styles/tokens.css`, following the system light and dark appearance. No component or CSS framework yet. Why: the UI is one editor surface. Bring in headless primitives (Base UI or Radix) when tabs and settings need real components. Raised with the owner, who did not object.
+- A tab is an open buffer. Closing a tab with text keeps it as a closed buffer, and closing a blank tab deletes it. Why: nothing typed is ever destroyed, and reopen is not cluttered with empties. Not yet confirmed by the owner.
+- Tab state lives in a plain class outside React, with one editor view and one `EditorState` per tab. Why: undo history, selection and scroll then survive tab switches for free, and the logic is tested without rendering. Rejected: one editor view per tab (memory and focus juggling), and tab state in React (editor state does not belong in render state).
+- Every app shortcut is a CodeMirror key binding. Why: the editor always holds the focus, so one keymap is the whole truth. On macOS this depends on the app menu not claiming those keys.
+- The design language is a set of CSS custom properties in `src/styles/tokens.css`, following the system light and dark appearance. No component or CSS framework yet. Why: the UI is one editor surface and a tab strip. Bring in headless primitives (Base UI or Radix) when settings need real components. Raised with the owner, who did not object.
 - The window is always on top while shown. Why: "stays until dismissed" beside other apps means a click elsewhere must not bury it. Raised with the owner, who did not object.
 - Cmd+Q is not bound on macOS. Why: a stray Cmd+Q would silently end a tray app and the shortcut with it. Quit is in the tray menu. Raised with the owner, who did not object.
 - A correction to keep: the macOS Edit menu (cut, copy, paste, select all) must stay in the app menu, since WKWebView handles those keys only through it. Undo and redo are left out on purpose so CodeMirror's history gets them.
@@ -65,16 +73,5 @@ For the loader:
 - Working here: `scripts/check-windows` lints the Windows build from the Mac in seconds, with stand-ins for the resource compiler, C compiler and archiver. It links nothing, so CI is still the build.
 - Working here: `cargo check` needs `dist/` to exist. A fresh clone runs `npm ci && npm run build` first.
 - Working here: run the app in development with `npm run app:dev`, never plain `tauri dev`, which would use the owner's real identity and data.
-- Working here: the owner runs a copy of the app day to day. Do not rebuild a bundle over a running copy. Build to another target folder and let the owner switch.
-
-For the plan, the first release as the next milestone, in the order this scope would build it:
-- Tabs: several buffers in a tab strip in the title bar, titled from the first line, with new, close, switch and reopen-closed on the keyboard. Closing keeps the text.
-- Exact restore: tab order, the active tab, cursor and scroll per tab, and the window's size and position.
-- Settings, first for the summon shortcut, reporting a chord that fails to register. This is where headless UI primitives come in.
-- A shortcut that parks the clipboard in a new tab, and the optional copy-and-hide shortcut.
-- Find and replace.
-- Launch at login.
-- Signed builds: Developer ID and notarisation on macOS, and a decision on Windows signing.
-
-For the decisions file:
-- The gate is passed: Tauri met the bar on both machines on 2026-12-02. The Wails fallback in the Tauri decision can go.
+- Working here: the owner runs a copy of the app day to day at `target/install/spektrum.app`. Do not rebuild a bundle over a running copy. Build with `CARGO_TARGET_DIR="$PWD/target/install-build" npx tauri build` and copy it over only when no copy is running.
+- Working here: sessions have no screen-recording or accessibility permission on the Mac, so they cannot see the window or press keys. A dev build can be driven and inspected from a temporary script appended to `src/main.tsx`.
