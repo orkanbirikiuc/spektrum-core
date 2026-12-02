@@ -13,3 +13,10 @@ export function openBuffer(): Promise<Buffer> {
 export function saveBuffer(id: string, content: string): Promise<void> {
   return invoke("save_buffer", { id, content });
 }
+
+// Lets the core time the show path. It ignores this unless SPEKTRUM_MEASURE is set.
+export function reportFirstFrameAfterFocus(): void {
+  window.addEventListener("focus", () => {
+    requestAnimationFrame(() => requestAnimationFrame(() => void invoke("painted")));
+  });
+}

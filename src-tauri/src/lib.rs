@@ -1,3 +1,4 @@
+mod measure;
 mod shortcut;
 mod store;
 mod tray;
@@ -18,6 +19,7 @@ pub fn run() {
     builder
         .invoke_handler(tauri::generate_handler![
             window::hide_window,
+            measure::painted,
             store::open_buffer,
             store::save_buffer
         ])
@@ -28,6 +30,9 @@ pub fn run() {
             let data = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data)?;
             app.manage(store::Store::open(&data.join("spektrum.db"))?);
+            if let Some(measure) = measure::Measure::from_env(&data) {
+                app.manage(measure);
+            }
 
             let handle = app.handle();
             window::create(handle)?;

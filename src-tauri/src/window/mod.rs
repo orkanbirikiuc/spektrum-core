@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
 
 use tauri::{
     AppHandle, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -50,7 +53,8 @@ fn match_background(window: &WebviewWindow) {
 }
 
 pub fn show(app: &AppHandle) {
-    on_main(app, reveal);
+    let requested = Instant::now();
+    on_main(app, move |window| reveal(window, requested));
 }
 
 pub fn hide(app: &AppHandle) {
@@ -58,14 +62,15 @@ pub fn hide(app: &AppHandle) {
 }
 
 pub fn toggle(app: &AppHandle) {
-    on_main(app, |window| {
+    let requested = Instant::now();
+    on_main(app, move |window| {
         let active = window.is_visible().unwrap_or(false)
             && window.is_focused().unwrap_or(false)
             && platform::on_active_space(window);
         if active {
             platform::hide(window);
         } else {
-            reveal(window);
+            reveal(window, requested);
         }
     });
 }
@@ -75,10 +80,11 @@ pub fn hide_window(app: AppHandle) {
     hide(&app);
 }
 
-fn reveal(window: &WebviewWindow) {
+fn reveal(window: &WebviewWindow, requested: Instant) {
     let first = !PLACED.swap(true, Ordering::Relaxed);
     platform::place(window, first);
     platform::show(window);
+    crate::measure::shown(window.app_handle(), requested);
 }
 
 // Native window calls are only valid on the main thread.
