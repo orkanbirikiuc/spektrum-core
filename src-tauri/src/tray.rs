@@ -7,7 +7,8 @@ use tauri::{
 use crate::{shortcut, window};
 
 pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
-    let show = MenuItemBuilder::with_id("show", "Show spektrum");
+    let name = &app.package_info().name;
+    let show = MenuItemBuilder::with_id("show", format!("Show {name}"));
     let show = if shortcut_registered {
         show.accelerator(shortcut::SUMMON)
     } else {
@@ -20,7 +21,7 @@ pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
     )
     .enabled(false)
     .build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit spektrum").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", format!("Quit {name}")).build(app)?;
 
     let mut menu = MenuBuilder::new(app).item(&show);
     if !shortcut_registered {
@@ -29,7 +30,7 @@ pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
     let menu = menu.separator().item(&quit).build()?;
 
     let tray = TrayIconBuilder::with_id("main")
-        .tooltip("spektrum")
+        .tooltip(name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => window::show(app),

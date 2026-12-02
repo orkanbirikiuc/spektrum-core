@@ -1,7 +1,11 @@
 use tauri::{AppHandle, Wry, plugin::TauriPlugin};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-pub const SUMMON: &str = "Alt+Space";
+// Dev builds take another chord so they can run beside the installed app.
+#[cfg(not(debug_assertions))]
+pub const SUMMON: &str = "Alt+Shift+Space";
+#[cfg(debug_assertions)]
+pub const SUMMON: &str = "Ctrl+Alt+Shift+Space";
 
 pub fn plugin() -> TauriPlugin<Wry> {
     tauri_plugin_global_shortcut::Builder::new()

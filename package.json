@@ -10,7 +10,8 @@
     "lint": "biome check",
     "format": "biome check --write",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "app:dev": "tauri dev --config src-tauri/tauri.dev.conf.json"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
