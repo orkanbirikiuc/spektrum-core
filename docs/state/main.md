@@ -3,62 +3,73 @@
 Owns: the whole client app, until the work is large enough to split.
 
 ## Now
-The first slice is built and waits at the gate: the owner has not yet run the bar on either machine.
+The loop works on the Mac in the owner's hands, and the text is now stored. Windows has not been run past startup: the first build stopped the owner at a shortcut that was already taken.
 
-- Scaffold: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest. npm. A Cargo workspace at the root so `cargo check` runs from there.
-- `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. It passes on both, and a Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
-- Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Space` (Option+Space on the Mac), always on top, moved to the display under the pointer when summoned from another display. A click into it while another app has the keyboard lands in the editor. Its native background follows the system appearance.
+- Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest, rusqlite with bundled SQLite. npm. A Cargo workspace at the root so `cargo check` runs from there.
+- Checks: `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
+- Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Shift+Space` (Shift+Option+Space on the Mac), always on top. It never moves by itself. The shortcut brings it to the display under the pointer and, on the Mac, to the active Space.
   - macOS: a non-activating NSPanel through tauri-nspanel 2.1.1 from crates.io, so spektrum never becomes the active app.
   - Windows: remembers the foreground window on show and hands the foreground back before hiding. Reapplies the tool-window style after each show to stay out of Alt+Tab.
 - Tray: Show and Quit. If the shortcut cannot be registered the menu says so.
-- Editor (`src/editor/`): CodeMirror with Markdown highlighting, Esc hides. Built before the gate because the gate judges focus into the real editing surface, and the editor would survive a move to Wails.
-- Nothing is stored. Text survives hide, not quit.
+- Editor (`src/editor/`): CodeMirror with Markdown highlighting, Esc hides.
+- Store (`src-tauri/src/store.rs`): `spektrum.db` in the app data folder, WAL mode. One table, `buffers`, with a UUIDv7 id, content, a revision counter, timestamps and a soft-delete column. Migrations are an append-only list tracked by `user_version`, and a file from a newer build is refused. The UI loads the one buffer on start and writes changes within 250 ms, and at once when the window loses focus. A failed save shows in the title bar.
+- Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
-- The owner runs the bar on the Mac with `target/release/bundle/macos/spektrum.app` (rebuild with `npx tauri build`), and on the Windows PC with the CI artifact.
-- Fix what the bar finds. Windows fixes go through `scripts/check-windows` and then CI.
-- Once the gate passes: the store (rusqlite and migrations, one buffer saved on every change), then the measurements.
+- The owner switches the Mac to the new build at `target/install/spektrum.app` (the one they are running predates the store and the new shortcut), and runs the bar on the Windows PC with the latest `spektrum-windows` artifact.
+- Fix what the Windows run finds. Windows fixes go through `scripts/check-windows` and then CI.
+- Then the measurements: keypress-to-shown time, idle memory and CPU, on both machines.
 
 ## Open problems
-Checked on the Mac by this scope, in a dev build, without real key presses to the shortcut:
-- The process is a UI element (no Dock entry). The window sits at level 4, above normal windows.
-- Showing it did not make spektrum the front app. The editor had DOM focus on arrival, and keys the owner happened to type while it was up reached the editor with no click.
-- Esc, dispatched as a synthetic DOM event, hid the window and the window lost key status.
+Mac, confirmed by the owner in use: the shortcut shows and hides the window, typing lands, copy and paste work. The owner found the window following across desktops odd, which is now changed and not yet retried.
 
-Not checked by anyone yet, on the Mac: a real press of the shortcut, the next keystroke landing in the field the owner came from, Cmd+X/C/V/A in the editor, showing over a full-screen app, a second display, and whether showing has a visible delay.
+Mac, not reported on yet: the next keystroke landing in the field the owner came from every time, showing over a full-screen app, a second display (the owner has none on the Mac), and the new Space behaviour, including the shortcut pulling the window over from another Space.
 
-Observed, cause not established:
-- At the moment the window gains focus the webview reports `visibilityState` hidden, and visible 150 ms later. Whether that is seen as a delay is for the owner's eye.
-- Around the first test launch the front app changed from Safari to Ghostty. Two repeats showed no change. The trigger was a second instance started from Ghostty, not the shortcut, and the owner was using the machine.
+Observed on the Mac, cause not established:
+- At the moment the window gains focus the webview reports `visibilityState` hidden, and visible 150 ms later. The owner has not reported a visible delay.
 
-Windows: the app builds and bundles in CI, and nothing has run. Still unverified from before any code was written:
-- Showing a hidden WebView2 window may flash white or lag. The native background now matches the theme, which is untested as a remedy.
-- A shortcut held by another app can fail to register without an error.
-Unverified, new: whether the tool-window style applied after show keeps the window out of Alt+Tab, and whether an undecorated tool window keeps Windows 11 rounded corners.
+Windows, observed by the owner on the first build: `Alt+Space` failed with "HotKey already registered", and a console window opened with the app. The shortcut is changed and release builds no longer open a console. Which app holds `Alt+Space` on that PC is not known. PowerToys Run, ChatGPT, Gemini and Raycast register it by default, and Copilot offers it.
+
+Windows, unverified:
+- Whether `Alt+Shift+Space` registers and works. Windows switches input language on Alt+Shift alone. Adding Space is expected to cancel that, and nobody has tried it with two languages installed.
+- Showing a hidden WebView2 window may flash white or lag. The native background matches the theme, which is untested as a remedy.
+- Focus returning to the previous window on hide.
+- Whether the tool-window style applied after show keeps the window out of Alt+Tab, and whether an undecorated tool window keeps Windows 11 rounded corners.
+- Virtual desktops: what the shortcut does when the window was left on another desktop. Activating a window there may switch desktops instead of bringing it over.
 
 ## Leftovers
 - Window size and position are not kept across a relaunch.
 - "The display in use" is taken as the display under the pointer. The display of the focused window is the alternative, if the pointer proves the wrong signal.
-- No Rust tests exist. The core has no logic worth one until the store.
+- If the data folder or database cannot be opened, the app exits at startup with nothing shown to the owner on Windows.
+- Text typed in the last 250 ms before the process is killed is not saved. Quit from the tray cannot reach that window in practice.
 - The JS bundle is 722 kB (243 kB gzipped), mostly language packages that `@codemirror/lang-markdown` brings in. It loads once from disk and is not on the show path.
 - Fenced code blocks are not highlighted by language.
 - App and tray icons are placeholders (`src-tauri/icons/source/`).
-- The macOS bundle reports a minimum system of 10.13, the Tauri default.
+- The macOS bundle is unsigned beyond the linker's ad hoc signature (`codesign --verify --deep` complains about resources) and reports a minimum system of 10.13, the Tauri default. Signing belongs to the first release.
 - Windows builds are x64 only.
+- The first Windows build installed under the old identifier `io.github.orkanbirikiuc.spektrum`. If the owner used the installer, that copy is uninstalled by hand.
 
 ## Candidates
 For the decisions file:
 - Lint and format with Biome. Why: typescript-eslint does not support TypeScript 7 (peer range ends below 6.1), and one fast tool covers both. Rejected: ESLint with typescript-eslint, which would hold TypeScript back a major version.
 - npm is the package manager. Why: it ships with Node and CI needs no extra setup. Rejected: pnpm and bun, which add a tool for nothing this project needs.
-- The design language is a set of CSS custom properties in `src/styles/tokens.css`, following the system light and dark appearance. No component or CSS framework yet. Why: the UI is one editor surface. Bring in headless primitives (Base UI or Radix) when tabs and settings need real components. Not yet confirmed by the owner.
-- The window is always on top while shown. Why: "stays until dismissed" beside other apps means a click elsewhere must not bury it. Not yet confirmed by the owner.
-- Cmd+Q is not bound on macOS. Why: a stray Cmd+Q would silently end a tray app and the shortcut with it. Quit is in the tray menu. Not yet confirmed by the owner.
-- The summon shortcut defaults to Alt+Space on both systems. Not yet confirmed by the owner.
-- The bundle identifier is `io.github.orkanbirikiuc.spektrum`. It fixes the app data directory, so it should be settled before the store lands. Not yet confirmed by the owner.
+- The window never moves by itself, and the shortcut brings it to where the owner is. Why: the owner found it following across desktops odd and prefers it to stay put. Decided with the owner on 2026-12-02. Rejected: joining all Spaces.
+- The summon shortcut defaults to Alt+Shift+Space on both systems. Why: Alt+Space is held by launchers and assistant apps on Windows and failed there, and one chord on the same physical keys serves both machines. It becomes a setting in the first release. Rejected: Ctrl+Shift+Space (1Password, editors and Office on Windows), Ctrl+Alt combinations (AltGr on the owner's Turkish layout, input source switching on macOS), Win combinations (reserved).
+- The bundle identifier is `sh.spektrum.desktop`. Why: the owner may take the spektrum.sh domain for the project. The domain is not rented yet. The identifier fixes the data folder, so a later change means moving data.
+- Dev builds have their own identifier, data folder and shortcut. Why: sessions run on the Mac where the owner's real text lives, and a dev build must not open or migrate it.
+- Migrations are a hand-written append-only list tracked by `user_version`. Why: about twenty lines, and no crate to keep in step with rusqlite. Rejected: rusqlite_migration.
+- Saving every change means within 250 ms and on losing focus, with the whole text sent from the UI. Why: a write per keystroke of a long prompt is wasted work, and the loss window is shorter than anyone can quit in.
+- The design language is a set of CSS custom properties in `src/styles/tokens.css`, following the system light and dark appearance. No component or CSS framework yet. Why: the UI is one editor surface. Bring in headless primitives (Base UI or Radix) when tabs and settings need real components. Raised with the owner, who did not object.
+- The window is always on top while shown. Why: "stays until dismissed" beside other apps means a click elsewhere must not bury it. Raised with the owner, who did not object.
+- Cmd+Q is not bound on macOS. Why: a stray Cmd+Q would silently end a tray app and the shortcut with it. Quit is in the tray menu. Raised with the owner, who did not object.
+- A correction to keep: the macOS Edit menu (cut, copy, paste, select all) must stay in the app menu, since WKWebView handles those keys only through it. Undo and redo are left out on purpose so CodeMirror's history gets them.
 
 For the loader:
 - Verify: the line "None of these checks exist until the app is scaffolded" no longer holds.
-- Working here: `scripts/check-windows` lints the Windows build from the Mac in seconds, with a stand-in for `llvm-rc`. It links nothing, so CI is still the build.
+- Working here: `scripts/check-windows` lints the Windows build from the Mac in seconds, with stand-ins for the resource compiler, C compiler and archiver. It links nothing, so CI is still the build.
 - Working here: `cargo check` needs `dist/` to exist. A fresh clone runs `npm ci && npm run build` first.
+- Working here: run the app in development with `npm run app:dev`, never plain `tauri dev`, which would use the owner's real identity and data.
+- Working here: the owner runs a copy of the app day to day. Do not rebuild a bundle over a running copy. Build to another target folder and let the owner switch.
 
-For the decisions file, a correction: the macOS Edit menu (cut, copy, paste, select all) must stay in the app menu, since WKWebView handles those keys only through it. Undo and redo are left out on purpose so CodeMirror's history gets them.
+For the plan:
+- The store was built before the Windows half of the gate, on the owner's word to move forward. If Windows fails the bar and cannot be fixed, the store in Rust is at risk along with the window code.

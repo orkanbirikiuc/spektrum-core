@@ -5,7 +5,6 @@ Goal: a tray-only app with one persisted buffer, built as the thinnest slice of 
 Done when: the bar for the loop in docs/decisions.md holds on the Mac and the Windows PC, the text survives quit and relaunch, and idle memory and CPU are recorded and accepted by the owner.
 - Window: tray-only, shown and hidden by a global shortcut, focus returned on hide (main)
 - Gate: the owner runs the bar on both machines. If Tauri fails it and cannot be fixed, rebuild this slice on Wails before any storage work (main)
-- Store: SQLite with migrations, one buffer saved on every change (main)
 - Measure keypress-to-shown time and idle memory and CPU on both machines (main)
 
 ## Later
