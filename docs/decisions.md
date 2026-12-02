@@ -6,9 +6,10 @@ spektrum is a scratchpad the owner summons with a global shortcut, to write long
 
 - It runs on current macOS (Apple silicon) and Windows 11 only, and feels native on both.
 - It keeps several tabs, never asks to save, and never destroys text when a tab closes.
-- It is tray-only: no dock, taskbar or app-switcher entry.
+- It stays usable with hundreds of tabs open. The owner used to open tabs and never close them, past 300, and means to change that.
+- It is tray-only: no dock, taskbar or app-switcher entry. Only Quit in the tray menu ends it, so Cmd+Q is not bound.
 - A solid, simple foundation matters more than features.
-- Later stages are snippets and templates, then sync through a self-hosted server, then a remote vault. None is designed. Do not build toward them.
+- Later stages are snippets and templates, then sync through a self-hosted server, then a remote vault. The owner wants to reach the server stages early, once the core covers their daily work. None is designed. Do not build toward them.
 
 ### The bar for the loop
 
@@ -33,13 +34,13 @@ Rejected: building the server first. Templates cut prompt-writing time without o
 
 ### Tauri 2 shell: Rust core, system webview
 Why: it is light enough for a utility that runs all day, and tray, global shortcut, hidden dock icon, launch at login and updates are established there.
-Rejected: Electron (too heavy to run all day). Two native apps (double the codebase for good). Forking an existing editor (the owner wants their own foundation). Wails v3 (stable only since October 2026, one security advisory only partly fixed at release, and coding agents know its API poorly). Wails stays the fallback if Tauri cannot meet the bar for the loop.
+Rejected: Electron (too heavy to run all day). Two native apps (double the codebase for good). Forking an existing editor (the owner wants their own foundation). Wails v3 (stable only since October 2026, one security advisory only partly fixed at release, and coding agents know its API poorly).
 
 ### UI in TypeScript and React, editor in CodeMirror 6 with Markdown highlighting
 Why: CodeMirror is proven for plain text. React is a low-stakes pick for coding-agent reliability and can be changed without regret.
 Rejected: nothing seriously weighed.
 
-### The core owns data, windows, shortcuts and persistence. The UI owns editing.
+### The core owns data, windows, the global shortcut and persistence. The UI owns editing and the keys pressed in the window.
 Why: editing state lives in CodeMirror, and routing it through Rust puts a hop on the typing path.
 Rejected: making every user action a named core command, and a command framework or palette, until something needs one.
 
@@ -47,9 +48,17 @@ Rejected: making every user action a named core command, and a command framework
 Why: atomic writes, full-text search when it is needed, and soft deletes that let a closed tab keep its text. Records carry a stable ID, timestamps and a revision counter, and the schema changes only through migrations.
 Rejected: designing sync metadata now. The sync algorithm is open and decides what metadata is needed, so sync will bring its own migration. Do not treat the schema as sync-ready.
 
-### The window stays until dismissed
-Why: the owner rereads and reformats text beside other apps. Revisit after a week of daily use.
-Rejected: hiding when focus leaves, as Spotlight does.
+### The window stays until dismissed, on top, where it was shown
+Why: the owner rereads and reformats text beside other apps, so a click elsewhere must not bury it. They found it odd when it followed them across desktops. It moves only when the shortcut brings it to the display and desktop in use. Revisit staying open after a week of daily use.
+Rejected: hiding when focus leaves, as Spotlight does. Joining all Spaces.
+
+### The summon shortcut defaults to Alt+Shift+Space on both systems
+Why: one chord on the same physical keys serves both machines. Alt+Space is held by launchers and assistant apps on Windows and failed to register there.
+Rejected: Ctrl+Shift+Space (1Password, editors and Office on Windows). Ctrl+Alt chords (AltGr on the owner's Turkish layout, input source switching on macOS). Win chords (reserved by Windows).
+
+### The identifier is `sh.spektrum.desktop`
+Why: the owner may take the spektrum.sh domain for the project. It is not rented yet. The identifier fixes the data folder on both machines, so changing it means moving the owner's data.
+Rejected: nothing weighed.
 
 ### Copying never hides the window or changes the text
 Why: the owner is not settled on a copy that also hides, and is fine with the window and text staying. Copy works as in any editor. A separate copy-and-hide shortcut is an optional feature to try, and nothing in the core may depend on it.
@@ -63,4 +72,4 @@ Rejected: logging each copy as searchable history and a later training corpus.
 Why: sessions run on the Mac, cross-compiling Tauri to Windows from macOS is not dependable, and the owner's Windows Claude Code runs in WSL2. If Windows window work needs faster iteration than a CI round trip, the owner can install Claude Code natively on the Windows PC.
 Rejected: setting up a native Windows session before knowing it is needed.
 
-Last curated: 2026-12-02
+Last curated: 2026-12-03
