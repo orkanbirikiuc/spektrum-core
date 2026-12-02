@@ -38,7 +38,7 @@ pub fn build(
     panel.set_collection_behavior(
         CollectionBehavior::new()
             .full_screen_auxiliary()
-            .can_join_all_spaces()
+            .move_to_active_space()
             .into(),
     );
     panel.set_hides_on_deactivate(false);
@@ -61,6 +61,11 @@ pub fn show(window: &WebviewWindow) {
     panel.order_front_regardless();
     panel.make_key_window();
     let _ = AsRef::<Webview>::as_ref(window).set_focus();
+}
+
+// False when the panel was left on another Space, where it can still hold the key status.
+pub fn on_active_space(window: &WebviewWindow) -> bool {
+    panel(window).is_none_or(|panel| panel.as_panel().isOnActiveSpace())
 }
 
 pub fn hide(window: &WebviewWindow) {

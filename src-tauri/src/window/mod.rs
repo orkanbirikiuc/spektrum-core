@@ -59,7 +59,9 @@ pub fn hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle) {
     on_main(app, |window| {
-        let active = window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false);
+        let active = window.is_visible().unwrap_or(false)
+            && window.is_focused().unwrap_or(false)
+            && platform::on_active_space(window);
         if active {
             platform::hide(window);
         } else {

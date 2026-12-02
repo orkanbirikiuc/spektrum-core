@@ -29,6 +29,10 @@ pub fn show(window: &WebviewWindow) {
     let _ = AsRef::<Webview>::as_ref(window).set_focus();
 }
 
+pub fn on_active_space(_window: &WebviewWindow) -> bool {
+    true
+}
+
 // Hands the foreground back while spektrum still holds it. Once the window is
 // hidden Windows picks the next window itself and may refuse the request.
 pub fn hide(window: &WebviewWindow) {
