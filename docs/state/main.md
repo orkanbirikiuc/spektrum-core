@@ -3,7 +3,7 @@
 Owns: the whole client app, until the work is large enough to split.
 
 ## Now
-The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone. Its first item, tabs, is built, and the owner has tried it on both machines and finds it right. What to build next is with the owner, who asked for this scope's review first.
+The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone. Its first item, tabs, is built, and the owner has tried it on both machines and finds it right. The owner asked for a handoff here: the next session plans the rest of the milestone with them and builds it.
 
 - Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest, rusqlite with bundled SQLite. npm. A Cargo workspace at the root so `cargo check` runs from there.
 - Checks: `scripts/verify` passes on the Mac. CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
@@ -18,25 +18,26 @@ The first milestone is closed: the owner ran the loop and the store on the Mac a
 - Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
-Waiting on the owner's choice among the proposals under Candidates. This scope's recommended order:
-- A tab strip that scrolls sideways when the tabs outgrow it, with the + pinned, and blank tabs not surviving a restart. Small, and it finishes tabs.
-- Exact restore: the active tab, cursor and scroll per tab, window size and position. It needs a migration for the per-tab view state and somewhere for the active tab and the window frame.
-- A tab switcher: one shortcut, a list of every tab filtered by typing, closed tabs included.
+Plan the rest of the first release with the owner before building. What the owner has already decided, on 2026-12-03:
+- Easier installation comes sooner. Signed builds moved up in the plan and an updater was added after them.
+- Backup waits for the server and comes with sync.
+- The owner wants to reach the cloud features early, once the core covers their daily work.
+
+Still to settle with the owner, proposed by this scope and not answered (see Candidates): what the tab strip does with many tabs, a tab switcher that includes closed tabs, blank tabs not surviving a restart, and launch at login as an early tray item.
+
+This scope's recommended order: the scrolling strip with the + edge and the blank-tab rule, exact restore, the tab switcher, launch at login, signed builds and the updater, settings for the shortcut, find and replace, the clipboard shortcuts. Exact restore needs a migration for the per-tab view state and somewhere for the active tab and the window frame.
 
 ## Open problems
 None open.
 
 Measurements, release builds, the owner's own key presses:
-- Windows PC, 20 shows: native window shown in 13.6 ms median (7.8 to 20.4), first frame in 24.6 ms median (14.4 to 56.0). Idle memory and CPU were not captured: the owner stopped the script during its 30 second sample.
+- Windows PC, 20 shows: native window shown in 13.6 ms median (7.8 to 20.4), first frame in 24.6 ms median (14.4 to 56.0).
 - Mac (Apple silicon, macOS 27), 4 shows: native window shown in 7.8 ms median (7.1 to 34.2), first frame in 131 ms median (100 to 137).
 - Mac idle, hidden, 30 s sample: 0.00 s of CPU across all four processes. Memory footprint 27 MB for spektrum, 25 MB WebContent, 11 MB GPU, 6 MB Networking, about 69 MB together.
-
-The Mac's first frame is about 100 ms later than Windows'. Evidence: at the moment the window gains focus the webview reports `visibilityState` hidden, and visible within 150 ms, and `requestAnimationFrame` does not run until then. The window itself is on screen within 10 ms, showing what it last drew. The owner reports no visible delay. Unverified: that WebKit suspends rendering for a window that is ordered out and resumes it late, and that keeping the window ordered in but invisible would avoid it.
 
 Not reported on in detail, so unknown rather than confirmed: showing over a full-screen app, a second display on the Mac (the owner has none there), Windows virtual desktops, and whether Alt+Shift+Space disturbs input-language switching on Windows with two languages installed.
 
 ## Leftovers
-- Windows idle memory and CPU are still to be recorded. The snippet is in this scope's reply of 2026-12-02 and needs the 30 second wait.
 - Tabs cannot be reordered by dragging.
 - With many tabs the strip only shrinks them, down to 44 px each. It does not scroll. The owner wants another way than squeezing, see Candidates.
 - The owner finds the room to the right of the + button too wide. It is the 32 px kept free for dragging the window when the strip is full.
@@ -75,12 +76,14 @@ For the decisions file:
 For the decisions file, under Intent and constraints, a fact about how the owner works: in Notepad++ they only ever opened tabs and left the old ones, passing 300 tabs many times. They call it a bad habit and want to change it now that closed tabs keep their text, but the app should stay usable with many tabs. Told to this scope on 2026-12-03.
 
 For the plan, proposed to the owner on 2026-12-03 and not yet answered:
-- Add: the tab strip scrolls sideways instead of squeezing, by swipe or wheel, with the active tab kept in view.
-- Add: a tab switcher, one shortcut that lists every tab and filters as you type. Pull "search over closed tabs" forward from the snippets milestone into it.
+- Add: the tab strip scrolls sideways instead of squeezing, by swipe or wheel, with the active tab kept in view and the + pinned. Rejected in the proposal: a sidebar of tabs, which takes width and the window's simplicity.
+- Add: a tab switcher, one shortcut that lists every tab and filters as you type. Pull "search over closed tabs" forward from the snippets milestone into it. Why: no strip works at hundreds of tabs, and finding closed text again is what makes closing feel safe.
 - Add: blank tabs do not survive a restart, keeping one when nothing else is open.
-- Add: a backup of the database, since all the owner's text lives in that one file and sync is far off.
-- Consider: an updater once builds are signed, since every round is installed by hand on two machines.
 - Reorder: launch at login early, as a tray menu item, since it needs no settings window.
+
+For the decisions file, decided by the owner on 2026-12-03:
+- Backup of the client's data comes with the server, not before. Why: the owner means to reach the cloud features early, once the core covers their daily work. Rejected: a local periodic copy of the database now, which this scope proposed.
+- Installing a new version should become easy early: signed builds, then an updater. Why: every round is installed by hand on two machines, with warnings.
 
 For the loader:
 - Verify: the line "None of these checks exist until the app is scaffolded" no longer holds.
