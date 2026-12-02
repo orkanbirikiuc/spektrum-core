@@ -14,7 +14,12 @@ static CAME_FROM: AtomicIsize = AtomicIsize::new(0);
 pub fn build(
     builder: WebviewWindowBuilder<'_, Wry, tauri::AppHandle>,
 ) -> tauri::Result<WebviewWindow> {
-    builder.decorations(false).shadow(true).build()
+    // WebView2's own shortcuts (reload, print, find) would act on the app's page.
+    builder
+        .decorations(false)
+        .shadow(true)
+        .browser_accelerator_keys(false)
+        .build()
 }
 
 pub fn show(window: &WebviewWindow) {
