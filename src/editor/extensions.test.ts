@@ -10,10 +10,20 @@ afterEach(() => {
   view = undefined;
 });
 
-function mount(onDismiss: () => void, doc = ""): EditorView {
+function mount(dismiss: () => void, doc = ""): EditorView {
+  const unused = () => {};
+  const commands = {
+    dismiss,
+    newTab: unused,
+    closeTab: unused,
+    reopenTab: unused,
+    nextTab: unused,
+    previousTab: unused,
+    goToTab: unused,
+  };
   view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, extensions: editorExtensions({ onDismiss }) }),
+    state: EditorState.create({ doc, extensions: editorExtensions(commands) }),
   });
   return view;
 }

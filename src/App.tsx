@@ -1,25 +1,36 @@
-import { useCallback, useEffect, useState } from "react";
-import { type Buffer, hideWindow, openBuffer } from "./core";
-import { Editor } from "./editor/Editor";
+import { useEffect, useState } from "react";
+import * as core from "./core";
+import { EditorHost } from "./EditorHost";
+import { TabStrip } from "./TabStrip";
+import { Workspace } from "./workspace";
 
 export function App() {
-  const [buffer, setBuffer] = useState<Buffer>();
+  const [workspace, setWorkspace] = useState<Workspace>();
   const [problem, setProblem] = useState<string>();
 
   useEffect(() => {
-    openBuffer().then(setBuffer, (error) => setProblem(`Could not open your text: ${error}`));
-  }, []);
-
-  const onSaveResult = useCallback((error: unknown) => {
-    setProblem(error === undefined ? undefined : `Not saved: ${error}`);
+    let current = true;
+    core.openBuffers().then(
+      (buffers) => {
+        if (!current) return;
+        setWorkspace(
+          new Workspace(core, buffers, { onDismiss: core.hideWindow, onProblem: setProblem }),
+        );
+      },
+      (error: unknown) => setProblem(`Could not open your text: ${error}`),
+    );
+    return () => {
+      current = false;
+    };
   }, []);
 
   return (
     <div className="app">
       <header className="titlebar" data-tauri-drag-region>
+        {workspace && <TabStrip workspace={workspace} />}
         {problem && <span className="problem">{problem}</span>}
       </header>
-      {buffer && <Editor buffer={buffer} onDismiss={hideWindow} onSaveResult={onSaveResult} />}
+      {workspace && <EditorHost workspace={workspace} />}
     </div>
   );
 }

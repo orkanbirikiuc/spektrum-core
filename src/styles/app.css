@@ -33,19 +33,115 @@ body {
   height: 100%;
 }
 
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
 .titlebar {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: var(--space-2);
   height: var(--titlebar-height);
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-2);
+}
+
+/* The room after the last tab is where the window is dragged. */
+.tabs {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  padding-right: var(--space-6);
+}
+
+.tab {
+  flex: 0 1 168px;
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  height: 26px;
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.tab:hover {
+  background: var(--bg-hover);
+}
+
+.tab[data-active] {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+
+.tab-select {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.untitled {
+  color: var(--fg-faint);
+}
+
+.icon-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--fg-muted);
+}
+
+.icon-button:hover {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+
+.icon-button svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.tab-close {
+  width: 18px;
+  height: 18px;
+  margin-right: var(--space-1);
+  visibility: hidden;
+}
+
+.tab:hover .tab-close,
+.tab[data-active] .tab-close {
+  visibility: visible;
+}
+
+.tab-new {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius);
 }
 
 .problem {
+  flex: 0 1 auto;
   overflow: hidden;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;

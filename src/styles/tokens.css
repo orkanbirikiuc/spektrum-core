@@ -5,6 +5,7 @@
   --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   --text-size: 13px;
+  --text-small: 12px;
   --line-height: 1.6;
 
   --space-1: 4px;
@@ -14,9 +15,12 @@
   --space-5: 20px;
   --space-6: 24px;
 
-  --titlebar-height: 28px;
+  --titlebar-height: 36px;
+  --radius: 6px;
 
   --bg: light-dark(#ffffff, #1c1c1e);
+  --bg-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.05));
+  --bg-active: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.1));
   --fg: light-dark(#2c2c2e, #d7d7db);
   --fg-strong: light-dark(#000000, #ffffff);
   --fg-muted: light-dark(#6e6e73, #98989f);

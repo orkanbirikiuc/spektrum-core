@@ -2,8 +2,21 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, type KeyBinding, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+
+// What the keyboard can ask for beyond editing. The editor always has the
+// focus, so every app shortcut is bound here.
+export type Commands = {
+  dismiss: () => void;
+  newTab: () => void;
+  closeTab: () => void;
+  reopenTab: () => void;
+  nextTab: () => void;
+  previousTab: () => void;
+  // Zero-based. Past the end means the last tab.
+  goToTab: (index: number) => void;
+};
 
 const highlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "600", color: "var(--fg-strong)" },
@@ -30,26 +43,43 @@ const theme = EditorView.theme({
   ".cm-line": { padding: "0 var(--space-5)" },
 });
 
-export function editorExtensions({ onDismiss }: { onDismiss: () => void }): Extension {
+function appKeymap(commands: Commands): KeyBinding[] {
+  const run = (action: () => void) => () => {
+    action();
+    return true;
+  };
+  return [
+    {
+      key: "Escape",
+      run: (view) => {
+        if (view.composing) return false;
+        commands.dismiss();
+        return true;
+      },
+    },
+    { key: "Mod-t", run: run(commands.newTab) },
+    { key: "Mod-w", run: run(commands.closeTab) },
+    { key: "Mod-Shift-t", run: run(commands.reopenTab) },
+    { key: "Ctrl-Tab", run: run(commands.nextTab) },
+    { key: "Ctrl-Shift-Tab", run: run(commands.previousTab) },
+    { mac: "Cmd-}", win: "Ctrl-PageDown", run: run(commands.nextTab) },
+    { mac: "Cmd-{", win: "Ctrl-PageUp", run: run(commands.previousTab) },
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((digit) => ({
+      key: `Mod-${digit}`,
+      run: run(() => commands.goToTab(digit - 1)),
+    })),
+    { key: "Mod-9", run: run(() => commands.goToTab(Number.POSITIVE_INFINITY)) },
+  ];
+}
+
+export function editorExtensions(commands: Commands): Extension {
   return [
     history(),
     EditorView.lineWrapping,
     indentUnit.of("  "),
     markdown({ base: markdownLanguage, completeHTMLTags: false }),
     syntaxHighlighting(highlightStyle),
-    keymap.of([
-      {
-        key: "Escape",
-        run: (view) => {
-          if (view.composing) return false;
-          onDismiss();
-          return true;
-        },
-      },
-      indentWithTab,
-      ...defaultKeymap,
-      ...historyKeymap,
-    ]),
+    keymap.of([...appKeymap(commands), indentWithTab, ...defaultKeymap, ...historyKeymap]),
     theme,
   ];
 }
