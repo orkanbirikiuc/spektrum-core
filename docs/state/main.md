@@ -6,7 +6,7 @@ Owns: the whole client app, until the work is large enough to split.
 The first milestone is closed: the owner ran the loop and the store on the Mac and the Windows PC and reports both smooth. Tauri stays. The first release is the current milestone. Its first item, tabs, is built, and the owner has tried it on both machines and finds it right. The rest of the milestone is listed in the plan and has not been planned in detail with the owner.
 
 - Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6, Biome, Vitest, rusqlite with bundled SQLite. npm. A Cargo workspace at the root so `cargo check` runs from there.
-- Checks: `scripts/verify` passed on the Mac at handoff, 2026-12-03 (20 frontend tests, 14 store tests). CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
+- Checks: `scripts/verify` passed on the Mac at handoff, 2026-12-02 (20 frontend tests, 14 store tests). CI (`.github/workflows/ci.yml`) runs it on macOS and Windows, bundles, and uploads the Windows installer and exe as the artifact `spektrum-windows`. A Windows round trip takes about 8 minutes. Pushes that touch only docs do not start it.
 - Window (`src-tauri/src/window/`): one hidden window, shown and hidden by `Alt+Shift+Space` (Shift+Option+Space on the Mac), always on top. It never moves by itself. The shortcut brings it to the display under the pointer and, on the Mac, to the active Space.
   - macOS: a non-activating NSPanel through tauri-nspanel 2.1.1 from crates.io, so spektrum never becomes the active app.
   - Windows: remembers the foreground window on show and hands the foreground back before hiding. Reapplies the tool-window style after each show to stay out of Alt+Tab. WebView2's own shortcuts are off.
@@ -19,7 +19,7 @@ The first milestone is closed: the owner ran the loop and the store on the Mac a
 - Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
-Plan the rest of the first release with the owner before building. What the owner has already decided, on 2026-12-03:
+Plan the rest of the first release with the owner before building. What the owner has already decided, on 2026-12-02:
 - Easier installation comes sooner. Signed builds moved up in the plan and an updater was added after them.
 - Backup waits for the server and comes with sync.
 - The owner wants to reach the cloud features early, once the core covers their daily work.
@@ -56,7 +56,7 @@ Not reported on in detail, so unknown rather than confirmed: showing over a full
 - A push did not start CI once (0c35b4c, 2026-12-02) and the run was started by hand with `gh workflow run CI --ref main`. Cause not established. The push before it was a docs-only force-push from another machine.
 
 ## Candidates
-For the plan, proposed to the owner on 2026-12-03 and not yet answered:
+For the plan, proposed to the owner on 2026-12-02 and not yet answered:
 - Add: the tab strip scrolls sideways instead of squeezing, by swipe or wheel, with the active tab kept in view and the + pinned. Rejected in the proposal: a sidebar of tabs, which takes width and the window's simplicity.
 - Add: a tab switcher, one shortcut that lists every tab and filters as you type. Pull "search over closed tabs" forward from the snippets milestone into it. Why: no strip works at hundreds of tabs, and finding closed text again is what makes closing feel safe.
 - Add: blank tabs do not survive a restart, keeping one when nothing else is open.
