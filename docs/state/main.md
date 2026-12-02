@@ -18,7 +18,8 @@ The first release is the current milestone. Tabs are confirmed on both machines.
 - Tabs: an open buffer is a tab, ordered by a dense `position`. Closing soft-deletes a buffer that has text and removes a blank one. The last one closed is replaced by a fresh buffer. Reopen restores the most recently closed buffer at its old position.
 - UI (`src/`): `Workspace` (`workspace.ts`) is a plain class that owns the tabs and the one CodeMirror view. Each tab keeps its own `EditorState`, so text, selection, scroll and undo history survive switching while the app runs. React renders the tab strip from it (`TabStrip.tsx`) and hosts the view (`EditorHost.tsx`). Every app shortcut is a CodeMirror key binding in `src/editor/extensions.ts`, since the editor always has the focus: Mod+T new, Mod+W close, Mod+Shift+T reopen, Ctrl+Tab and Ctrl+Shift+Tab to switch (also Cmd+Shift+] and [ on the Mac, Ctrl+PageDown and PageUp on Windows), Mod+1 to 8 by place, Mod+9 last, Esc to hide. Changes are written within 250 ms, and at once when the window loses focus or a tab closes. A failed save or tab operation shows in the title bar.
 - Timing (`src-tauri/src/measure.rs`): with `SPEKTRUM_MEASURE` set, every show appends `shown_ms` (request to native window shown) and `painted_ms` (request to the webview's first frame) to `measure.log` in the app data folder.
-- Installed builds: both machines run commit 06d712e, the Mac from `target/install/spektrum.app` and the Windows PC from the `spektrum-windows` artifact of CI run 46955391101. Neither has exact restore.
+- Installed builds: the Mac's `target/install/spektrum.app` was rebuilt from a15a158 on 2026-12-03, with exact restore, and the owner had not launched it when this was written. Its first launch moves the owner's data to schema 3, which the earlier build refuses to open. The three database files as they were before that are in `~/Library/Application Support/sh.spektrum.desktop/before-exact-restore/`, for the owner to delete once restore is confirmed. The Windows PC runs 06d712e from CI run 46955391101. CI run 46976678810 builds a15a158 for it.
+- The dev build was left running on the Mac (`npm run app:dev`, started by this session), because the owner was typing in its window and their text is in its database.
 - Identity: `sh.spektrum.desktop`. Dev builds run with `npm run app:dev` as `sh.spektrum.desktop.dev`, with their own data folder and the chord `Ctrl+Alt+Shift+Space`, so they run beside the installed app and never touch its data.
 
 ## Next
@@ -62,6 +63,7 @@ Not reported on in detail, so unknown rather than confirmed: showing over a full
 - "The display in use" is taken as the display under the pointer. The display of the focused window is the alternative, if the pointer proves the wrong signal.
 - If the data folder or database cannot be opened, the app exits at startup with nothing shown to the owner on Windows.
 - Text typed in the last 250 ms before the process is killed is not saved. Quit from the tray cannot reach that window in practice.
+- Quit does not close the database, so the write-ahead log is not folded into `spektrum.db` and was 865 kB beside a 4 kB main file on the Mac. SQLite reads it back on open. A copy of the data needs all three files.
 - The JS bundle is about 730 kB (245 kB gzipped), mostly language packages that `@codemirror/lang-markdown` brings in. It loads once from disk and is not on the show path.
 - Fenced code blocks are not highlighted by language.
 - App and tray icons are placeholders (`src-tauri/icons/source/`).
