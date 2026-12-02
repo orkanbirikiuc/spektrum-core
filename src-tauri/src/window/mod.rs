@@ -1,6 +1,10 @@
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 use tauri::{
@@ -12,15 +16,21 @@ use tauri::{
 #[cfg_attr(windows, path = "windows.rs")]
 mod platform;
 
-const LABEL: &str = "main";
+use crate::store::Store;
 
+const LABEL: &str = "main";
+const FRAME: &str = "window_frame";
+const MIN_SIZE: (f64, f64) = (320.0, 160.0);
+
+// Set once the window has a place of its own: restored, or chosen at the first show.
 static PLACED: AtomicBool = AtomicBool::new(false);
+static FRAME_SAVE_PENDING: AtomicBool = AtomicBool::new(false);
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
         .title("spektrum")
         .inner_size(720.0, 480.0)
-        .min_inner_size(320.0, 160.0)
+        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .visible(false)
         .maximizable(false)
         .minimizable(false)
@@ -29,6 +39,11 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .accept_first_mouse(true);
     let window = platform::build(builder)?;
     match_background(&window);
+    if let Some(frame) = saved_frame(app)
+        && platform::restore(&window, &frame)
+    {
+        PLACED.store(true, Ordering::Relaxed);
+    }
 
     let handle = app.clone();
     let this = window.clone();
@@ -38,6 +53,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             hide(&handle);
         }
         WindowEvent::ThemeChanged(_) => match_background(&this),
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => save_frame_soon(&handle),
         _ => {}
     });
     Ok(())
@@ -85,6 +101,41 @@ fn reveal(window: &WebviewWindow, requested: Instant) {
     platform::place(window, first);
     platform::show(window);
     crate::measure::shown(window.app_handle(), requested);
+}
+
+fn saved_frame(app: &AppHandle) -> Option<platform::Frame> {
+    let text = app.state::<Store>().local(FRAME).ok()??;
+    serde_json::from_str(&text).ok()
+}
+
+// Moving and resizing arrive as a stream of events. One save follows the first
+// of them by half a second and reads the frame as it is then.
+fn save_frame_soon(app: &AppHandle) {
+    if !PLACED.load(Ordering::Relaxed) || FRAME_SAVE_PENDING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        FRAME_SAVE_PENDING.store(false, Ordering::Relaxed);
+        let (send, receive) = mpsc::channel();
+        on_main(&app, move |window| {
+            let _ = send.send(platform::frame(window));
+        });
+        let Ok(Some(frame)) = receive.recv() else {
+            return;
+        };
+        let saved = serde_json::to_string(&frame)
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                app.state::<Store>()
+                    .set_local(FRAME, &text)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = saved {
+            eprintln!("spektrum: could not save the window frame: {error}");
+        }
+    });
 }
 
 // Native window calls are only valid on the main thread.

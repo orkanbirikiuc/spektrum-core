@@ -1,6 +1,9 @@
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use tauri::{Manager, PhysicalPosition, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
+use serde::{Deserialize, Serialize};
+use tauri::{
+    Manager, PhysicalPosition, PhysicalSize, Webview, WebviewWindow, WebviewWindowBuilder, Wry,
+};
 use windows::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{
@@ -54,6 +57,57 @@ pub fn hide(window: &WebviewWindow) {
     let _ = window.hide();
 }
 
+// In physical pixels of the virtual screen, with the scale they were measured at.
+#[derive(Serialize, Deserialize)]
+pub struct Frame {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
+}
+
+pub fn frame(window: &WebviewWindow) -> Option<Frame> {
+    let position = window.outer_position().ok()?;
+    let size = window.inner_size().ok()?;
+    Some(Frame {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+        scale: window.scale_factor().ok()?,
+    })
+}
+
+// Gives the window its saved size, and its saved place if a display still
+// holds it. Returns whether it has a place now.
+pub fn restore(window: &WebviewWindow, saved: &Frame) -> bool {
+    try_restore(window, saved).unwrap_or(false)
+}
+
+fn try_restore(window: &WebviewWindow, saved: &Frame) -> tauri::Result<bool> {
+    if !(saved.scale.is_finite() && saved.scale > 0.0) {
+        return Ok(false);
+    }
+    let centre_x = f64::from(saved.x) + f64::from(saved.width) / 2.0;
+    let centre_y = f64::from(saved.y) + f64::from(saved.height) / 2.0;
+    let display = window.app_handle().monitor_from_point(centre_x, centre_y)?;
+    let scale = match &display {
+        Some(display) => display.scale_factor(),
+        None => window.scale_factor()?,
+    } / saved.scale;
+
+    // The place first: crossing to a display with another scale resizes the window.
+    if display.is_some() {
+        window.set_position(PhysicalPosition::new(saved.x, saved.y))?;
+    }
+    window.set_size(PhysicalSize::new(
+        (f64::from(saved.width) * scale).round() as u32,
+        (f64::from(saved.height) * scale).round() as u32,
+    ))?;
+    Ok(display.is_some())
+}
+
 // Moves the window to the display under the pointer, unless it is already there.
 pub fn place(window: &WebviewWindow, first: bool) {
     let _ = try_place(window, first);
@@ -76,12 +130,20 @@ fn try_place(window: &WebviewWindow, first: bool) -> tauri::Result<()> {
     }
 
     let scale = target.scale_factor() / window.scale_factor()?;
-    let width = f64::from(size.width) * scale;
-    let height = f64::from(size.height) * scale;
     let area = target.work_area();
+    let fits = |length: u32, room: u32| (f64::from(length) * scale).min(f64::from(room));
+    let width = fits(size.width, area.size.width);
+    let height = fits(size.height, area.size.height);
     let x = f64::from(area.position.x) + (f64::from(area.size.width) - width) / 2.0;
     let y = f64::from(area.position.y) + (f64::from(area.size.height) - height) * 0.4;
-    window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))
+    window.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))?;
+    if width < f64::from(size.width) * scale || height < f64::from(size.height) * scale {
+        window.set_size(PhysicalSize::new(
+            width.round() as u32,
+            height.round() as u32,
+        ))?;
+    }
+    Ok(())
 }
 
 // tao rewrites the extended style whenever it shows the window, so the tool

@@ -1,6 +1,7 @@
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSScreen, NSWindowButton};
-use objc2_foundation::NSPoint;
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use serde::{Deserialize, Serialize};
 use tauri::{Manager, TitleBarStyle, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
 use tauri_nspanel::{
     CollectionBehavior, ManagerExt, PanelHandle, PanelLevel, StyleMask, WebviewWindowExt,
@@ -74,6 +75,55 @@ pub fn hide(window: &WebviewWindow) {
     }
 }
 
+// In points, from the bottom left of the main display.
+#[derive(Serialize, Deserialize)]
+pub struct Frame {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+pub fn frame(window: &WebviewWindow) -> Option<Frame> {
+    let frame = panel(window)?.as_panel().frame();
+    Some(Frame {
+        x: frame.origin.x,
+        y: frame.origin.y,
+        width: frame.size.width,
+        height: frame.size.height,
+    })
+}
+
+// Gives the panel its saved size, and its saved place if a display still
+// holds it. Returns whether it has a place now.
+pub fn restore(window: &WebviewWindow, saved: &Frame) -> bool {
+    let (Some(panel), Some(mtm)) = (panel(window), MainThreadMarker::new()) else {
+        return false;
+    };
+    if ![saved.x, saved.y, saved.width, saved.height]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return false;
+    }
+    let ns_panel = panel.as_panel();
+    let size = NSSize::new(
+        saved.width.max(super::MIN_SIZE.0),
+        saved.height.max(super::MIN_SIZE.1),
+    );
+    let centre = NSPoint::new(saved.x + size.width / 2.0, saved.y + size.height / 2.0);
+    let on_display = NSScreen::screens(mtm)
+        .into_iter()
+        .any(|screen| contains(screen.frame(), centre));
+    let origin = if on_display {
+        NSPoint::new(saved.x, saved.y)
+    } else {
+        ns_panel.frame().origin
+    };
+    ns_panel.setFrame_display(NSRect::new(origin, size), false);
+    on_display
+}
+
 // Moves the panel to the display under the pointer, unless it is already there.
 pub fn place(window: &WebviewWindow, first: bool) {
     let (Some(panel), Some(mtm)) = (panel(window), MainThreadMarker::new()) else {
@@ -98,12 +148,16 @@ pub fn place(window: &WebviewWindow, first: bool) {
     }
 
     let area = target.visibleFrame();
-    let x = area.origin.x + (area.size.width - frame.size.width) / 2.0;
-    let y = area.origin.y + (area.size.height - frame.size.height) * 0.6;
-    ns_panel.setFrameOrigin(NSPoint::new(x.round(), y.round()));
+    let size = NSSize::new(
+        frame.size.width.min(area.size.width),
+        frame.size.height.min(area.size.height),
+    );
+    let x = area.origin.x + (area.size.width - size.width) / 2.0;
+    let y = area.origin.y + (area.size.height - size.height) * 0.6;
+    ns_panel.setFrame_display(NSRect::new(NSPoint::new(x.round(), y.round()), size), true);
 }
 
-fn contains(rect: objc2_foundation::NSRect, point: NSPoint) -> bool {
+fn contains(rect: NSRect, point: NSPoint) -> bool {
     point.x >= rect.origin.x
         && point.x < rect.origin.x + rect.size.width
         && point.y >= rect.origin.y
