@@ -35,7 +35,20 @@ body {
 
 .titlebar {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: var(--titlebar-height);
+  padding: 0 var(--space-5);
+}
+
+.problem {
+  overflow: hidden;
+  color: var(--danger);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .editor {

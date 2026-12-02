@@ -23,5 +23,6 @@
   --fg-faint: light-dark(#aeaeb2, #5d5d63);
   --fg-code: light-dark(#7a4a1d, #d7b594);
   --accent: light-dark(#0b62c4, #62aefc);
+  --danger: light-dark(#c4291c, #ff6961);
   --selection: light-dark(rgb(10 132 255 / 0.22), rgb(10 132 255 / 0.4));
 }
