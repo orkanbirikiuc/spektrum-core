@@ -1,14 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 
-// An open buffer is a tab. `position` is its place in the strip.
-export type Buffer = { id: string; content: string; position: number };
+// An open buffer is a tab. `position` is its place in the strip. `view` is the
+// cursor and scroll as the UI last stored them.
+export type Buffer = { id: string; content: string; position: number; view: string | null };
+
+// What a launch brings back: the tabs, and the one that was in front.
+export type Session = { buffers: Buffer[]; active: string | null };
 
 export function hideWindow(): void {
   void invoke("hide_window");
 }
 
-export function openBuffers(): Promise<Buffer[]> {
-  return invoke("open_buffers");
+export function openSession(): Promise<Session> {
+  return invoke("open_session");
+}
+
+export function saveView(id: string, view: string): Promise<void> {
+  return invoke("save_view", { id, view });
+}
+
+export function setActive(id: string): Promise<void> {
+  return invoke("set_active", { id });
 }
 
 export function saveBuffer(id: string, content: string): Promise<void> {

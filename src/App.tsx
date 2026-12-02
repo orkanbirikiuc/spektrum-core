@@ -10,11 +10,11 @@ export function App() {
 
   useEffect(() => {
     let current = true;
-    core.openBuffers().then(
-      (buffers) => {
+    core.openSession().then(
+      (session) => {
         if (!current) return;
         setWorkspace(
-          new Workspace(core, buffers, { onDismiss: core.hideWindow, onProblem: setProblem }),
+          new Workspace(core, session, { onDismiss: core.hideWindow, onProblem: setProblem }),
         );
       },
       (error: unknown) => setProblem(`Could not open your text: ${error}`),

@@ -5,14 +5,25 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Buffer } from "./core";
 import { type Backend, titleOf, Workspace } from "./workspace";
 
+type Saved = { active?: string; views?: Record<string, string> };
+
+const viewAt = (anchor: number, head = anchor) =>
+  JSON.stringify({ anchor, head, line: 0, offset: 0 });
+
 // A stand-in for the core that keeps buffers the way the store does.
-function fakeCore(texts: string[]) {
+function fakeCore(texts: string[], views: Record<string, string> = {}) {
   let made = 0;
-  const fresh = (position: number): Buffer => ({ id: `new${++made}`, content: "", position });
+  const fresh = (position: number): Buffer => ({
+    id: `new${++made}`,
+    content: "",
+    position,
+    view: null,
+  });
   const open: Buffer[] = texts.map((content, position) => ({
     id: `b${position}`,
     content,
     position,
+    view: views[`b${position}`] ?? null,
   }));
   const closed: Buffer[] = [];
   const renumber = () => {
@@ -47,6 +58,11 @@ function fakeCore(texts: string[]) {
       renumber();
       return { ...buffer };
     }),
+    saveView: vi.fn(async (id: string, view: string) => {
+      const buffer = open.find((candidate) => candidate.id === id);
+      if (buffer) buffer.view = view;
+    }),
+    setActive: vi.fn(async (_id: string) => {}),
   } satisfies Backend;
   return { backend, open, closed };
 }
@@ -59,12 +75,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function setup(texts: string[]) {
-  const core = fakeCore(texts);
+function setup(texts: string[], saved: Saved = {}) {
+  const core = fakeCore(texts, saved.views);
   const onProblem = vi.fn();
   const workspace = new Workspace(
     core.backend,
-    core.open.map((buffer) => ({ ...buffer })),
+    { buffers: core.open.map((buffer) => ({ ...buffer })), active: saved.active ?? null },
     {
       onDismiss: () => {},
       onProblem,
@@ -78,7 +94,11 @@ function setup(texts: string[]) {
   };
   const titles = () => workspace.getTabs().tabs.map((tab) => tab.title);
   const text = () => view().state.doc.toString();
-  return { workspace, core, onProblem, view, type, titles, text };
+  const cursor = () => {
+    const { anchor, head } = view().state.selection.main;
+    return [anchor, head];
+  };
+  return { workspace, core, onProblem, view, type, titles, text, cursor };
 }
 
 test("the title is the first line with text, without heading marks", () => {
@@ -198,4 +218,55 @@ test("a failed operation is reported and the tabs stay as they were", async () =
 
   expect(titles()).toEqual(["alpha"]);
   expect(onProblem).toHaveBeenCalledWith("Could not open a new tab: Error: disk full");
+});
+
+test("a launch brings back the tab in front and every tab's cursor", () => {
+  const { workspace, text, cursor } = setup(["alpha", "beta"], {
+    active: "b1",
+    views: { b0: viewAt(1, 3), b1: viewAt(2) },
+  });
+
+  expect(workspace.getTabs().activeId).toBe("b1");
+  expect(text()).toBe("beta");
+  expect(cursor()).toEqual([2, 2]);
+
+  workspace.activate("b0");
+  expect(cursor()).toEqual([1, 3]);
+});
+
+test("what was saved is used only as far as it still fits", () => {
+  const { workspace, cursor } = setup(["alpha", "beta"], {
+    active: "closed since",
+    views: { b0: viewAt(2, 99), b1: "not a view" },
+  });
+
+  expect(workspace.getTabs().activeId).toBe("b0");
+  expect(cursor()).toEqual([2, 5]);
+
+  workspace.activate("b1");
+  expect(cursor()).toEqual([0, 0]);
+});
+
+test("the cursor and the tab in front are saved as they change", async () => {
+  const { workspace, core, view } = setup(["alpha", "beta"]);
+
+  view().dispatch({ selection: { anchor: 1, head: 4 } });
+  await vi.waitFor(() => expect(core.backend.saveView).toHaveBeenCalled());
+  workspace.activate("b1");
+  await vi.waitFor(() => expect(core.backend.setActive).toHaveBeenLastCalledWith("b1"));
+
+  expect(core.backend.saveView).toHaveBeenLastCalledWith("b0", expect.any(String));
+  expect(JSON.parse(core.open[0]?.view ?? "")).toMatchObject({ anchor: 1, head: 4 });
+});
+
+test("a reopened tab has its cursor back", async () => {
+  const { workspace, view, text, cursor } = setup(["alpha", "beta"]);
+  workspace.activate("b1");
+  view().dispatch({ selection: { anchor: 3 } });
+  await workspace.closeTab();
+
+  await workspace.reopenTab();
+
+  expect(text()).toBe("beta");
+  expect(cursor()).toEqual([3, 3]);
 });

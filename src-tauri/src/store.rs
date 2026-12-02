@@ -24,7 +24,17 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE buffers ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+    ALTER TABLE buffers ADD COLUMN view TEXT;
+    CREATE TABLE local_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+",
 ];
+
+const BLANK: &str = "trim(content, char(9, 10, 13, 32)) = ''";
+const ACTIVE: &str = "active_buffer";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -40,11 +50,20 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 // An open buffer is a tab. `position` orders the open ones, densely from 0.
 // A closed buffer keeps its text and the position it was closed at.
+// `view` is the UI's own record of cursor and scroll. The core only keeps it.
 #[derive(Debug, Serialize)]
 pub struct Buffer {
     pub id: String,
     pub content: String,
     pub position: i64,
+    pub view: Option<String>,
+}
+
+// What a launch brings back: the tabs, and the one that was in front.
+#[derive(Debug, Serialize)]
+pub struct Session {
+    pub buffers: Vec<Buffer>,
+    pub active: Option<String>,
 }
 
 pub struct Store {
@@ -61,9 +80,18 @@ impl Store {
 
     fn with(mut connection: Connection) -> Result<Self> {
         migrate(&mut connection)?;
+        drop_blank_buffers(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
+    }
+
+    pub fn session(&self) -> Result<Session> {
+        let buffers = self.open_buffers()?;
+        let active = self
+            .local(ACTIVE)?
+            .filter(|id| buffers.iter().any(|buffer| &buffer.id == id));
+        Ok(Session { buffers, active })
     }
 
     // The open buffers in tab order. There is always at least one.
@@ -71,7 +99,7 @@ impl Store {
         let connection = self.connection();
         let buffers = {
             let mut statement = connection.prepare(
-                "SELECT id, content, position FROM buffers WHERE deleted_at IS NULL
+                "SELECT id, content, position, view FROM buffers WHERE deleted_at IS NULL
                  ORDER BY position, created_at",
             )?;
             statement
@@ -96,8 +124,10 @@ impl Store {
         let transaction = connection.transaction()?;
         let (position, blank): (i64, bool) = transaction
             .query_row(
-                "SELECT position, trim(content, char(9, 10, 13, 32)) = '' FROM buffers
-                 WHERE id = ?1 AND deleted_at IS NULL",
+                &format!(
+                    "SELECT position, {BLANK} FROM buffers
+                     WHERE id = ?1 AND deleted_at IS NULL"
+                ),
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -136,7 +166,7 @@ impl Store {
         let transaction = connection.transaction()?;
         let closed = transaction
             .query_row(
-                "SELECT id, content, position FROM buffers WHERE deleted_at IS NOT NULL
+                "SELECT id, content, position, view FROM buffers WHERE deleted_at IS NOT NULL
                  ORDER BY deleted_at DESC LIMIT 1",
                 [],
                 read_buffer,
@@ -174,6 +204,39 @@ impl Store {
         Ok(())
     }
 
+    // Cursor and scroll are not content, so the revision stays. A buffer that
+    // is gone by now has no view to keep.
+    pub fn save_view(&self, id: &str, view: &str) -> Result<()> {
+        self.connection()
+            .execute("UPDATE buffers SET view = ?2 WHERE id = ?1", [id, view])?;
+        Ok(())
+    }
+
+    pub fn set_active(&self, id: &str) -> Result<()> {
+        self.set_local(ACTIVE, id)
+    }
+
+    // State of this installation alone: what is in front, where the window is.
+    pub fn local(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection()
+            .query_row(
+                "SELECT value FROM local_state WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_local(&self, key: &str, value: &str) -> Result<()> {
+        self.connection().execute(
+            "INSERT INTO local_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
+        Ok(())
+    }
+
     fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.connection
             .lock()
@@ -186,6 +249,7 @@ fn read_buffer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Buffer> {
         id: row.get(0)?,
         content: row.get(1)?,
         position: row.get(2)?,
+        view: row.get(3)?,
     })
 }
 
@@ -207,7 +271,34 @@ fn insert_buffer(connection: &Connection, position: i64) -> Result<Buffer> {
         id,
         content: String::new(),
         position,
+        view: None,
     })
+}
+
+// Blank tabs do not outlive a launch, or they would pile up. The one in front
+// stays, so the tab the owner left is the tab they come back to.
+fn drop_blank_buffers(connection: &mut Connection) -> Result<()> {
+    let transaction = connection.transaction()?;
+    let dropped = transaction.execute(
+        &format!(
+            "DELETE FROM buffers WHERE deleted_at IS NULL AND {BLANK}
+             AND id IS NOT (SELECT value FROM local_state WHERE key = ?1)"
+        ),
+        [ACTIVE],
+    )?;
+    if dropped > 0 {
+        transaction.execute(
+            "UPDATE buffers SET position = ranked.place
+             FROM (
+                 SELECT id, row_number() OVER (ORDER BY position, created_at) - 1 AS place
+                 FROM buffers WHERE deleted_at IS NULL
+             ) AS ranked
+             WHERE buffers.id = ranked.id",
+            [],
+        )?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 fn migrate(connection: &mut Connection) -> Result<()> {
@@ -241,8 +332,20 @@ fn now_ms() -> i64 {
 type Reply<T> = std::result::Result<T, String>;
 
 #[tauri::command(async)]
-pub fn open_buffers(store: State<'_, Store>) -> Reply<Vec<Buffer>> {
-    store.open_buffers().map_err(|error| error.to_string())
+pub fn open_session(store: State<'_, Store>) -> Reply<Session> {
+    store.session().map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn save_view(store: State<'_, Store>, id: String, view: String) -> Reply<()> {
+    store
+        .save_view(&id, &view)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn set_active(store: State<'_, Store>, id: String) -> Reply<()> {
+    store.set_active(&id).map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -478,6 +581,120 @@ mod tests {
 
         assert_eq!(open(&store), [("written before tabs".into(), 0)]);
         assert_eq!(row(&store, "old"), ("written before tabs".to_owned(), 7));
+    }
+
+    #[test]
+    fn a_file_from_the_tabs_build_keeps_its_tabs() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(MIGRATIONS[0]).unwrap();
+        connection.execute_batch(MIGRATIONS[1]).unwrap();
+        connection.pragma_update(None, "user_version", 2).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO buffers (id, content, revision, created_at, updated_at, position)
+                 VALUES ('one', 'first', 3, 1, 2, 0), ('two', 'second', 1, 3, 4, 1);
+                 INSERT INTO buffers
+                     (id, content, revision, created_at, updated_at, position, deleted_at)
+                 VALUES ('gone', 'closed', 2, 5, 6, 1, 7);",
+            )
+            .unwrap();
+
+        let store = Store::with(connection).unwrap();
+        let session = store.session().unwrap();
+
+        assert_eq!(open(&store), [("first".into(), 0), ("second".into(), 1)]);
+        assert!(session.buffers.iter().all(|buffer| buffer.view.is_none()));
+        assert!(session.active.is_none());
+        assert_eq!(store.reopen_buffer().unwrap().unwrap().content, "closed");
+    }
+
+    #[test]
+    fn a_view_is_kept_with_its_buffer_and_is_not_a_revision() {
+        let (store, [a, b, _]) = three_tabs();
+        let revision = row(&store, &b).1;
+
+        store.save_view(&b, "cursor at 4").unwrap();
+        store.save_view("missing", "nowhere").unwrap();
+
+        let session = store.session().unwrap();
+        assert_eq!(session.buffers[0].view, None);
+        assert_eq!(session.buffers[1].view.as_deref(), Some("cursor at 4"));
+        assert_eq!(row(&store, &b).1, revision);
+
+        store.close_buffer(&b).unwrap();
+        let reopened = store.reopen_buffer().unwrap().unwrap();
+        assert_eq!(reopened.view.as_deref(), Some("cursor at 4"));
+        assert_eq!(store.session().unwrap().buffers[0].id, a);
+    }
+
+    #[test]
+    fn the_tab_in_front_is_remembered_while_it_is_open() {
+        let (store, [_, b, c]) = three_tabs();
+        assert!(store.session().unwrap().active.is_none());
+
+        store.set_active(&b).unwrap();
+        store.set_active(&c).unwrap();
+        assert_eq!(store.session().unwrap().active.as_deref(), Some(c.as_str()));
+
+        store.close_buffer(&c).unwrap();
+        assert!(store.session().unwrap().active.is_none());
+    }
+
+    #[test]
+    fn blank_tabs_do_not_outlive_a_launch_except_the_one_in_front() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("spektrum.db");
+
+        let (kept, front) = {
+            let store = Store::open(&path).unwrap();
+            store.open_buffers().unwrap();
+            let kept = tab(&store, "kept");
+            tab(&store, " \n");
+            let front = store.create_buffer().unwrap().id;
+            let last = tab(&store, "last");
+            store.close_buffer(&last).unwrap();
+            store.set_active(&front).unwrap();
+            assert_eq!(store.open_buffers().unwrap().len(), 4);
+            (kept, front)
+        };
+
+        let store = Store::open(&path).unwrap();
+        let session = store.session().unwrap();
+        let tabs: Vec<_> = session
+            .buffers
+            .iter()
+            .map(|buffer| (buffer.id.as_str(), buffer.position))
+            .collect();
+
+        assert_eq!(tabs, [(kept.as_str(), 0), (front.as_str(), 1)]);
+        assert_eq!(session.active.as_deref(), Some(front.as_str()));
+        assert_eq!(store.reopen_buffer().unwrap().unwrap().content, "last");
+    }
+
+    #[test]
+    fn a_launch_with_only_blank_tabs_still_has_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("spektrum.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store.open_buffers().unwrap();
+            store.create_buffer().unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+
+        assert_eq!(open(&store), [(String::new(), 0)]);
+    }
+
+    #[test]
+    fn local_state_is_replaced_by_key() {
+        let store = memory();
+        assert_eq!(store.local("window").unwrap(), None);
+
+        store.set_local("window", "here").unwrap();
+        store.set_local("window", "there").unwrap();
+
+        assert_eq!(store.local("window").unwrap().as_deref(), Some("there"));
     }
 
     #[test]

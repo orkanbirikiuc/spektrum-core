@@ -1,8 +1,9 @@
-import { EditorState, type StateEffect, type Text } from "@codemirror/state";
+import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import type { Buffer } from "./core";
+import type { Buffer, Session } from "./core";
 import { type Autosave, createAutosave } from "./editor/autosave";
 import { editorExtensions } from "./editor/extensions";
+import { parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
 
 export type TabInfo = { id: string; title: string };
 export type Tabs = { tabs: readonly TabInfo[]; activeId: string };
@@ -13,6 +14,8 @@ export type Backend = {
   createBuffer: () => Promise<Buffer>;
   closeBuffer: (id: string) => Promise<Buffer | null>;
   reopenBuffer: () => Promise<Buffer | null>;
+  saveView: (id: string, view: string) => Promise<void>;
+  setActive: (id: string) => Promise<void>;
 };
 
 type Hooks = {
@@ -27,7 +30,8 @@ type Tab = {
   // Text, selection and undo history. Current for every tab but the active
   // one, whose state lives in the view until it is stashed.
   state: EditorState;
-  scroll?: StateEffect<unknown>;
+  // Cursor and scroll as last seen: restored from the core, or stashed.
+  view?: ViewState;
 };
 
 // The first line with text, without Markdown heading marks.
@@ -50,11 +54,13 @@ export class Workspace {
   private current: Tabs;
   private readonly listeners = new Set<() => void>();
   private readonly autosave: Autosave;
+  private readonly viewSave: Autosave;
   private readonly extensions;
   // Tab operations wait for the core, so they run one after another.
   private operations: Promise<void> = Promise.resolve();
+  private remembered: Promise<void> = Promise.resolve();
 
-  constructor(backend: Backend, buffers: Buffer[], hooks: Hooks) {
+  constructor(backend: Backend, session: Session, hooks: Hooks) {
     this.backend = backend;
     this.hooks = hooks;
     this.extensions = [
@@ -74,10 +80,18 @@ export class Workspace {
       write: backend.saveBuffer,
       onResult: (error) => hooks.onProblem(error === undefined ? undefined : `Not saved: ${error}`),
     });
-    this.tabs = buffers.map((buffer) => this.toTab(buffer));
-    const first = this.tabs[0];
-    if (!first) throw new Error("the core returned no open buffer");
-    this.activeId = first.id;
+    // Losing a cursor position is not worth a warning in the title bar.
+    this.viewSave = createAutosave({
+      read: (id) => this.viewOf(id),
+      write: backend.saveView,
+      onResult: (error) => {
+        if (error !== undefined) console.error("view not saved", error);
+      },
+    });
+    this.tabs = session.buffers.map((buffer) => this.toTab(buffer));
+    const front = this.tabs.find((tab) => tab.id === session.active) ?? this.tabs[0];
+    if (!front) throw new Error("the core returned no open buffer");
+    this.activeId = front.id;
     this.current = this.snapshot();
   }
 
@@ -96,12 +110,18 @@ export class Workspace {
     view.focus();
 
     const focus = () => view.focus();
-    const save = () => void this.autosave.flush();
+    const save = () => {
+      void this.autosave.flush();
+      void this.viewSave.flush();
+    };
+    const scrolled = () => this.viewSave.markDirty(this.activeId);
     window.addEventListener("focus", focus);
     window.addEventListener("blur", save);
+    view.scrollDOM.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       window.removeEventListener("focus", focus);
       window.removeEventListener("blur", save);
+      view.scrollDOM.removeEventListener("scroll", scrolled);
       this.stash();
       save();
       view.destroy();
@@ -130,6 +150,7 @@ export class Workspace {
       if (index === -1) return;
       // The core decides from the saved text whether there is anything to keep.
       await this.autosave.flush();
+      await this.viewSave.flush();
       const replacement = await this.backend.closeBuffer(id);
 
       this.tabs.splice(index, 1);
@@ -171,6 +192,7 @@ export class Workspace {
   }
 
   private onUpdate(update: ViewUpdate): void {
+    if (update.selectionSet || update.docChanged) this.viewSave.markDirty(this.activeId);
     if (!update.docChanged) return;
     this.autosave.markDirty(this.activeId);
     const tab = this.active();
@@ -186,7 +208,7 @@ export class Workspace {
     if (!this.view) return;
     const tab = this.active();
     tab.state = this.view.state;
-    tab.scroll = this.view.scrollSnapshot();
+    tab.view = readView(this.view);
   }
 
   private show(id: string): void {
@@ -195,11 +217,15 @@ export class Workspace {
     this.restoreScroll();
     this.view?.focus();
     this.publish();
+    // One at a time, so the last tab shown is the last one written.
+    this.remembered = this.remembered
+      .then(() => this.backend.setActive(id))
+      .catch((error) => console.error("active tab not saved", error));
   }
 
   private restoreScroll(): void {
-    const scroll = this.active().scroll;
-    if (scroll) this.view?.dispatch({ effects: scroll });
+    const view = this.active().view;
+    if (view) this.view?.dispatch({ effects: scrollTo(view) });
   }
 
   private active(): Tab {
@@ -213,9 +239,21 @@ export class Workspace {
     return this.tabs.find((tab) => tab.id === id)?.state.doc;
   }
 
+  private viewOf(id: string): string | undefined {
+    const view =
+      id === this.activeId && this.view
+        ? readView(this.view)
+        : this.tabs.find((tab) => tab.id === id)?.view;
+    return view && JSON.stringify(view);
+  }
+
   private toTab(buffer: Buffer): Tab {
-    const state = EditorState.create({ doc: buffer.content, extensions: this.extensions });
-    return { id: buffer.id, title: titleOf(state.doc), state };
+    const text = EditorState.create({ doc: buffer.content, extensions: this.extensions });
+    const view = parseView(buffer.view, text.doc.length);
+    const state = view
+      ? text.update({ selection: { anchor: view.anchor, head: view.head } }).state
+      : text;
+    return { id: buffer.id, title: titleOf(state.doc), state, view };
   }
 
   private snapshot(): Tabs {

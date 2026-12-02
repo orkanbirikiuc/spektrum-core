@@ -20,8 +20,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             window::hide_window,
             measure::painted,
-            store::open_buffers,
+            store::open_session,
             store::save_buffer,
+            store::save_view,
+            store::set_active,
             store::create_buffer,
             store::close_buffer,
             store::reopen_buffer
