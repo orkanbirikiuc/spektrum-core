@@ -3,8 +3,7 @@
 ## Current milestone: First release
 Goal: the scratchpad the owner keeps open all day: several tabs that come back exactly as they were, settings for the shortcuts, and builds that install without warnings.
 Done when: the owner works from a signed, installed build on both machines, and quitting and relaunching brings back every tab with its text, order, cursor and scroll.
-- Exact restore: tab order, the active tab, cursor and scroll per tab, and the window's size and position. Blank tabs do not survive a restart. Not undo history (main)
-- Signed builds: Developer ID and notarisation on macOS (an Apple Developer account exists), and a decision on Windows signing (main)
+- Signed builds: Developer ID and notarisation on macOS (an Apple Developer account exists). Windows stays unsigned for now (main)
 - An updater, so a new version installs itself on both machines (main)
 - Launch at login, once the app runs from a signed install (main)
 - The tab strip scrolls sideways instead of squeezing, with the active tab kept in view and the + pinned (main)
