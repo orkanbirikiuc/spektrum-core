@@ -51,7 +51,7 @@ button {
   padding: 0 var(--space-2);
 }
 
-/* The room after the last tab is where the window is dragged. */
+/* The room after the + is where the window is dragged. */
 .tabs {
   flex: 1;
   display: flex;
@@ -59,14 +59,27 @@ button {
   gap: 2px;
   min-width: 0;
   height: 100%;
-  padding-right: var(--space-6);
+  padding-right: var(--space-2);
+}
+
+/* Tabs narrow until their titles would stop being readable, then the list
+   scrolls and the + stays where it is. */
+.tab-list {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
 
 .tab {
   flex: 0 1 168px;
   display: flex;
   align-items: center;
-  min-width: 44px;
+  min-width: 112px;
   height: 26px;
   border-radius: var(--radius);
   color: var(--fg-muted);
