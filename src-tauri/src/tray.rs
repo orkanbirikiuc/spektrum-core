@@ -78,13 +78,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 fn menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Items)> {
     let name = &app.package_info().name;
     let summon = shortcut::summon(app);
-    let show = MenuItemBuilder::with_id("show", format!("Show {name}"));
-    let show = if summon.registered {
-        show.accelerator(&summon.chord)
-    } else {
-        show
-    }
-    .build(app)?;
+    // The chord is only shown here, so one this menu cannot write is left out.
+    let show = || MenuItemBuilder::with_id("show", format!("Show {name}"));
+    let show = match summon.registered {
+        true => show()
+            .accelerator(&summon.chord)
+            .build(app)
+            .or_else(|_| show().build(app))?,
+        false => show().build(app)?,
+    };
     let unavailable = MenuItemBuilder::with_id(
         "shortcut-unavailable",
         format!("{} is taken by another app", summon.chord),
