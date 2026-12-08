@@ -168,6 +168,84 @@ button {
   -webkit-user-select: text;
 }
 
+/* Find and replace: a bar above the text, built in src/editor/findPanel.ts. */
+.find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-5);
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.find-field {
+  flex: 0 1 280px;
+  min-width: 0;
+  height: 24px;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  cursor: text;
+}
+
+.find-field:focus {
+  border-color: var(--accent);
+}
+
+.find-field::placeholder {
+  color: var(--fg-faint);
+}
+
+.find-count {
+  margin-right: auto;
+  padding: 0 var(--space-2);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.find-toggle,
+.find-action,
+.find-step {
+  height: 24px;
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+}
+
+.find-toggle {
+  min-width: 26px;
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+}
+
+.find-action {
+  padding: 0 var(--space-2);
+}
+
+.find-step {
+  width: 24px;
+}
+
+.find-toggle:hover,
+.find-action:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.find-toggle[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--fg-strong);
+}
+
 /* The tab switcher and the settings float over the editor. The title bar
    stays free to drag, and a press beside the panel reaches what is under it. */
 .overlay-layer {
@@ -276,11 +354,14 @@ button {
 }
 
 .settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
 .settings-heading {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   color: var(--fg-strong);
   font-size: var(--text-size);
   font-weight: 600;
@@ -289,17 +370,27 @@ button {
 .settings-row {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  min-height: 26px;
 }
 
 .settings-label {
   flex: 1;
 }
 
-.chord {
-  padding: 3px var(--space-2);
+.chord,
+.text-button,
+.settings-field,
+.segments {
+  height: 26px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.chord {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
   background: var(--bg-hover);
   color: var(--fg-strong);
   font: inherit;
@@ -311,17 +402,73 @@ button {
 }
 
 .text-button {
-  padding: 3px var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  padding: 0 var(--space-3);
 }
 
-.text-button:hover {
+.text-button:disabled {
+  color: var(--fg-faint);
+}
+
+.text-button:hover:enabled {
   background: var(--bg-hover);
 }
 
+.text-button.step {
+  width: 26px;
+  padding: 0;
+}
+
+.segments {
+  display: flex;
+  overflow: hidden;
+}
+
+.segment {
+  padding: 0 var(--space-3);
+  color: var(--fg-muted);
+}
+
+.segment + .segment {
+  border-left: 1px solid var(--border);
+}
+
+.segment:hover {
+  background: var(--bg-hover);
+}
+
+.segment[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--fg-strong);
+}
+
+.settings-field {
+  width: 150px;
+  padding: 0 var(--space-2);
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.settings-field:focus {
+  border-color: var(--accent);
+}
+
+.settings-field::placeholder {
+  color: var(--fg-faint);
+}
+
+.settings-value {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .settings-problem {
-  margin: var(--space-3) 0 0;
+  margin: 0;
   color: var(--danger);
   font-size: var(--text-small);
 }

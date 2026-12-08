@@ -96,12 +96,17 @@ function setup(texts: string[], saved: Saved = {}) {
   const onCopy = vi.fn(async (_text: string) => {});
   const workspace = new Workspace(
     core.backend,
-    { buffers: core.open.map((buffer) => ({ ...buffer })), active: saved.active ?? null },
+    {
+      buffers: core.open.map((buffer) => ({ ...buffer })),
+      active: saved.active ?? null,
+      settings: null,
+    },
     {
       onDismiss,
       onSwitcher: () => {},
       onSettings: () => {},
       onCopy,
+      onTextSize: () => {},
       onProblem,
     },
   );
@@ -333,6 +338,7 @@ test("the switcher lists closed tabs by title, most recently closed first", asyn
   expect(await workspace.findClosed("more")).toEqual([
     { id: "b1", title: "Beta", closedAt: 1000, excerpt: "## Beta\nmore" },
   ]);
+  expect(await workspace.findClosed("BETA")).toEqual([{ id: "b1", title: "Beta", closedAt: 1000 }]);
 });
 
 test("a closed tab picked by id comes back as the last tab, in front", async () => {

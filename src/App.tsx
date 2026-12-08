@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type Appearance, applyAppearance, DEFAULT, parseAppearance, resized } from "./appearance";
 import * as core from "./core";
 import { EditorHost } from "./EditorHost";
 import { Settings } from "./Settings";
@@ -13,28 +14,50 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [problem, setProblem] = useState<string>();
   const [overlay, setOverlay] = useState<Overlay>();
+  const [appearance, setAppearance] = useState(DEFAULT);
+  // The same two as above, for callbacks that outlive a render.
+  const latest = useRef<{ workspace?: Workspace; appearance: Appearance }>({ appearance: DEFAULT });
+
+  const show = useCallback((next: Appearance) => {
+    latest.current.appearance = next;
+    setAppearance(next);
+    applyAppearance(next);
+    latest.current.workspace?.remeasure();
+  }, []);
+
+  const changeAppearance = useCallback(
+    (next: Appearance) => {
+      show(next);
+      core
+        .saveSettings(JSON.stringify(next))
+        .catch((error: unknown) => setProblem(`Settings not saved: ${error}`));
+    },
+    [show],
+  );
 
   useEffect(() => {
     let current = true;
     core.openSession().then(
       (session) => {
         if (!current) return;
-        setWorkspace(
-          new Workspace(core, session, {
-            onDismiss: core.hideWindow,
-            onSwitcher: () => setOverlay("switcher"),
-            onSettings: () => setOverlay("settings"),
-            onCopy: (text) => navigator.clipboard.writeText(text),
-            onProblem: setProblem,
-          }),
-        );
+        show(parseAppearance(session.settings));
+        const opened = new Workspace(core, session, {
+          onDismiss: core.hideWindow,
+          onSwitcher: () => setOverlay("switcher"),
+          onSettings: () => setOverlay("settings"),
+          onCopy: (text) => navigator.clipboard.writeText(text),
+          onTextSize: (step) => changeAppearance(resized(latest.current.appearance, step)),
+          onProblem: setProblem,
+        });
+        latest.current.workspace = opened;
+        setWorkspace(opened);
       },
       (error: unknown) => setProblem(`Could not open your text: ${error}`),
     );
     return () => {
       current = false;
     };
-  }, []);
+  }, [show, changeAppearance]);
 
   useEffect(() => core.onSettingsRequested(() => setOverlay("settings")), []);
 
@@ -58,6 +81,8 @@ export function App() {
         <Settings
           read={core.summonShortcut}
           change={core.setSummonShortcut}
+          appearance={appearance}
+          onAppearance={changeAppearance}
           onClose={closeOverlay}
         />
       )}

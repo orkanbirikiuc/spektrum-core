@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import type { Appearance } from "./appearance";
 import type { Summon } from "./core";
 import { Settings } from "./Settings";
 
@@ -22,11 +23,26 @@ async function open(
 ) {
   const onChange = vi.fn(change);
   const onClose = vi.fn();
+  const read = async () => current;
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => {
-    root?.render(<Settings read={async () => current} change={onChange} onClose={onClose} />);
+  // The panel shows what it is given, as the app does: a change comes back as a prop.
+  let appearance: Appearance = { font: "mono", size: 13 };
+  const onAppearance = vi.fn((next: Appearance) => {
+    appearance = next;
+    render();
   });
+  const render = () =>
+    root?.render(
+      <Settings
+        read={read}
+        change={onChange}
+        appearance={appearance}
+        onAppearance={onAppearance}
+        onClose={onClose}
+      />,
+    );
+  await act(async () => render());
   const press = (init: KeyboardEventInit) =>
     act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
@@ -34,7 +50,35 @@ async function open(
   const chord = () => host.querySelector(".chord")?.textContent;
   const problem = () => host.querySelector(".settings-problem")?.textContent;
   const button = () => host.querySelector("button") as HTMLButtonElement;
-  return { onChange, onClose, host, press, chord, problem, button };
+  const click = (label: string) =>
+    act(async () => {
+      const buttons = [...host.querySelectorAll("button")];
+      buttons.find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)?.click();
+    });
+  const field = () => host.querySelector(".settings-field") as HTMLInputElement;
+  const type = (text: string) =>
+    act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setValue?.call(field(), text);
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const pressed = () =>
+    [...host.querySelectorAll(".segment[aria-pressed=true]")].map((b) => b.textContent);
+  return {
+    onChange,
+    onClose,
+    onAppearance,
+    host,
+    press,
+    chord,
+    problem,
+    button,
+    click,
+    field,
+    type,
+    pressed,
+    size: () => host.querySelector(".settings-value")?.textContent,
+  };
 }
 
 test("it shows the chord in force and takes the keyboard", async () => {
@@ -88,4 +132,50 @@ test("Escape leaves recording first, then closes, and Enter starts recording", a
 
   expect(onClose).toHaveBeenCalledOnce();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+test("a font is picked from the three families or named, and the change is handed on at once", async () => {
+  const { onAppearance, click, type, field, pressed } = await open();
+  expect(pressed()).toEqual(["Mono"]);
+
+  await click("Serif");
+  expect(onAppearance).toHaveBeenLastCalledWith({ font: "serif", size: 13 });
+  expect(pressed()).toEqual(["Serif"]);
+
+  await type('JetBrains Mono";');
+  expect(onAppearance).toHaveBeenLastCalledWith({ font: "JetBrains Mono", size: 13 });
+  expect(field().value).toBe("JetBrains Mono");
+  expect(pressed()).toEqual([]);
+
+  await type("");
+  expect(onAppearance).toHaveBeenLastCalledWith({ font: "mono", size: 13 });
+});
+
+test("the size steps by one and stops at its bounds", async () => {
+  const { onAppearance, click, size, host } = await open();
+
+  await click("Larger text");
+  await click("Larger text");
+  expect(size()).toBe("15");
+  for (let step = 0; step < 10; step++) await click("Smaller text");
+
+  expect(size()).toBe("10");
+  expect(onAppearance).toHaveBeenLastCalledWith({ font: "mono", size: 10 });
+  expect(host.querySelector<HTMLButtonElement>("[aria-label='Smaller text']")?.disabled).toBe(true);
+});
+
+test("keys typed into the font field stay there, and keys from elsewhere go nowhere", async () => {
+  const { onClose, field, chord } = await open();
+  const typed = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  const stray = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+
+  await act(async () => {
+    field().dispatchEvent(typed);
+    document.body.dispatchEvent(stray);
+  });
+
+  expect(typed.defaultPrevented).toBe(false);
+  expect(stray.defaultPrevented).toBe(true);
+  expect(chord()).toBe("Alt+Shift+Space");
+  expect(onClose).not.toHaveBeenCalled();
 });

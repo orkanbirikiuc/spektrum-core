@@ -4,7 +4,7 @@ import type { Buffer, Closed, Session } from "./core";
 import { type Autosave, createAutosave } from "./editor/autosave";
 import { editorExtensions } from "./editor/extensions";
 import { parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
-import { type Entry, matchTab, titleFrom } from "./tabSearch";
+import { type Entry, fold, matchTab, titleFrom } from "./tabSearch";
 
 export type TabInfo = { id: string; title: string };
 export type Tabs = { tabs: readonly TabInfo[]; activeId: string };
@@ -27,6 +27,8 @@ type Hooks = {
   onSettings: () => void;
   // Puts text on the clipboard.
   onCopy: (text: string) => Promise<void>;
+  // The keyboard asked for larger or smaller text, or with no step the default size.
+  onTextSize: (step: number) => void;
   // A message while something is wrong, undefined once it is right again.
   onProblem: (message: string | undefined) => void;
 };
@@ -76,6 +78,7 @@ export class Workspace {
         switchTab: hooks.onSwitcher,
         openSettings: hooks.onSettings,
         copyAndDismiss: (text) => this.copyAndDismiss(text),
+        textSize: hooks.onTextSize,
       }),
       EditorView.updateListener.of((update) => this.onUpdate(update)),
     ];
@@ -183,6 +186,11 @@ export class Workspace {
     this.view?.focus();
   }
 
+  // The font or its size changed under the editor, which lays its lines out again.
+  remeasure(): void {
+    this.view?.requestMeasure();
+  }
+
   // The window goes only once the text is on the clipboard, so a copy that
   // failed is not mistaken for one that worked.
   private copyAndDismiss(text: string): void {
@@ -207,12 +215,13 @@ export class Workspace {
 
   async findClosed(query: string): Promise<Entry[]> {
     const closed = await this.backend.closedBuffers(query);
-    return closed.map(({ id, head, excerpt, closed_at }) => ({
-      id,
-      title: titleFrom(head.split("\n")),
-      closedAt: closed_at,
-      ...(excerpt === null ? {} : { excerpt }),
-    }));
+    const needle = fold(query.trim());
+    return closed.map(({ id, head, excerpt, closed_at }) => {
+      const title = titleFrom(head.split("\n"));
+      // A match the title already shows needs no line under it.
+      const shown = excerpt !== null && !fold(title).includes(needle);
+      return { id, title, closedAt: closed_at, ...(shown ? { excerpt } : {}) };
+    });
   }
 
   private step(by: number): void {

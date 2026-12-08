@@ -5,8 +5,9 @@ import { listen } from "@tauri-apps/api/event";
 // cursor and scroll as the UI last stored them.
 export type Buffer = { id: string; content: string; position: number; view: string | null };
 
-// What a launch brings back: the tabs, and the one that was in front.
-export type Session = { buffers: Buffer[]; active: string | null };
+// What a launch brings back: the tabs, the one that was in front, and the
+// interface's own settings as it last stored them.
+export type Session = { buffers: Buffer[]; active: string | null; settings: string | null };
 
 // A closed buffer as a list shows it: the start of its text, when it was
 // closed, and the line a search found it by.
@@ -22,6 +23,10 @@ export function openSession(): Promise<Session> {
 
 export function saveView(id: string, view: string): Promise<void> {
   return invoke("save_view", { id, view });
+}
+
+export function saveSettings(settings: string): Promise<void> {
+  return invoke("save_settings", { settings });
 }
 
 export function setActive(id: string): Promise<void> {

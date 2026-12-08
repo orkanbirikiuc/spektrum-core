@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from "react";
+import { type Appearance, cleanFontName, DEFAULT, FONTS, resized, SIZES } from "./appearance";
 import { chordFrom, showChord } from "./chord";
 import type { Summon } from "./core";
 import { useDismiss } from "./useDismiss";
 
 const MAC = navigator.userAgent.includes("Mac");
+const FONT_NAMES: Record<string, string> = { mono: "Mono", sans: "Sans", serif: "Serif" };
 
 type Props = {
   read: () => Promise<Summon>;
   change: (chord: string) => Promise<Summon>;
+  appearance: Appearance;
+  onAppearance: (next: Appearance) => void;
   onClose: () => void;
 };
 
-// The settings there are: the chord that shows and hides the window. While it
-// is open every key press comes here, so a new chord can be pressed.
-export function Settings({ read, change, onClose }: Props) {
+// The settings there are: the chord that shows and hides the window, and how
+// the text looks. A change takes effect as it is made.
+export function Settings({ read, change, appearance, onAppearance, onClose }: Props) {
   const [summon, setSummon] = useState<Summon>();
   const [recording, setRecording] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -25,36 +29,41 @@ export function Settings({ read, change, onClose }: Props) {
     read().then(setSummon, (error: unknown) => setProblem(String(error)));
   }, [read]);
 
+  // While a chord is awaited every key press is that chord. Otherwise keys go
+  // to the panel's own fields and nowhere else, so nothing is typed into the
+  // text behind it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
       const plain = !(event.ctrlKey || event.altKey || event.metaKey || event.shiftKey);
+      const inField = event.target instanceof HTMLInputElement;
       if (!recording) {
         if (event.key === "Escape") onClose();
-        else if (plain && (event.key === "Enter" || event.key === " ")) setRecording(true);
-        return;
-      }
-      if (plain && event.key === "Escape") {
+        else if (inField) return;
+        else if (plain && event.key === "Enter") setRecording(true);
+      } else if (plain && event.key === "Escape") {
         setRecording(false);
-        return;
+      } else {
+        const chord = chordFrom(event);
+        if (chord) {
+          setRecording(false);
+          change(chord).then(
+            (now) => {
+              setSummon(now);
+              setProblem(undefined);
+            },
+            (error: unknown) => setProblem(String(error)),
+          );
+        }
       }
-      const chord = chordFrom(event);
-      if (!chord) return;
-      setRecording(false);
-      change(chord).then(
-        (now) => {
-          setSummon(now);
-          setProblem(undefined);
-        },
-        (error: unknown) => setProblem(String(error)),
-      );
+      event.preventDefault();
+      event.stopPropagation();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recording, change, onClose]);
 
   const taken = summon && !summon.registered && !problem;
+  const named = (FONTS as readonly string[]).includes(appearance.font) ? "" : appearance.font;
 
   return (
     <div className="overlay-layer">
@@ -66,6 +75,7 @@ export function Settings({ read, change, onClose }: Props) {
         tabIndex={-1}
       >
         <h2 className="settings-heading">Settings</h2>
+
         <div className="settings-row">
           <span className="settings-label">Show and hide spektrum</span>
           <kbd className="chord" data-recording={recording || undefined}>
@@ -75,7 +85,6 @@ export function Settings({ read, change, onClose }: Props) {
             type="button"
             tabIndex={-1}
             className="text-button"
-            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setRecording(!recording)}
           >
             {recording ? "Cancel" : "Change"}
@@ -87,6 +96,62 @@ export function Settings({ read, change, onClose }: Props) {
           </p>
         )}
         {problem && <p className="settings-problem">{problem}</p>}
+
+        <div className="settings-row">
+          <span className="settings-label">Font</span>
+          <div className="segments">
+            {FONTS.map((font) => (
+              <button
+                key={font}
+                type="button"
+                tabIndex={-1}
+                className="segment"
+                aria-pressed={appearance.font === font}
+                onClick={() => onAppearance({ ...appearance, font })}
+              >
+                {FONT_NAMES[font]}
+              </button>
+            ))}
+          </div>
+          <input
+            className="settings-field"
+            aria-label="A font by name"
+            placeholder="or a font by name"
+            spellCheck={false}
+            value={named}
+            onChange={(event) =>
+              onAppearance({
+                ...appearance,
+                font: cleanFontName(event.target.value) || DEFAULT.font,
+              })
+            }
+          />
+        </div>
+
+        <div className="settings-row">
+          <span className="settings-label">Text size</span>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="text-button step"
+            aria-label="Smaller text"
+            disabled={appearance.size <= SIZES.min}
+            onClick={() => onAppearance(resized(appearance, -1))}
+          >
+            −
+          </button>
+          <output className="settings-value">{appearance.size}</output>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="text-button step"
+            aria-label="Larger text"
+            disabled={appearance.size >= SIZES.max}
+            onClick={() => onAppearance(resized(appearance, 1))}
+          >
+            +
+          </button>
+        </div>
       </div>
     </div>
   );

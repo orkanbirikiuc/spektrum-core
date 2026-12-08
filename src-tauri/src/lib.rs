@@ -27,6 +27,7 @@ pub fn run() {
             store::save_buffer,
             store::save_view,
             store::set_active,
+            store::save_settings,
             store::create_buffer,
             store::close_buffer,
             store::reopen_buffer,

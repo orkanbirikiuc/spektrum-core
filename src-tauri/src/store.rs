@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
 
 const BLANK: &str = "trim(content, char(9, 10, 13, 32)) = ''";
 const ACTIVE: &str = "active_buffer";
+const SETTINGS: &str = "ui_settings";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -59,11 +60,13 @@ pub struct Buffer {
     pub view: Option<String>,
 }
 
-// What a launch brings back: the tabs, and the one that was in front.
+// What a launch brings back: the tabs, the one that was in front, and the
+// UI's own settings, which like `view` the core keeps without reading.
 #[derive(Debug, Serialize)]
 pub struct Session {
     pub buffers: Vec<Buffer>,
     pub active: Option<String>,
+    pub settings: Option<String>,
 }
 
 // A closed buffer as a list shows it: the start of its text, and when a search
@@ -104,7 +107,12 @@ impl Store {
         let active = self
             .local(ACTIVE)?
             .filter(|id| buffers.iter().any(|buffer| &buffer.id == id));
-        Ok(Session { buffers, active })
+        let settings = self.local(SETTINGS)?;
+        Ok(Session {
+            buffers,
+            active,
+            settings,
+        })
     }
 
     // The open buffers in tab order. There is always at least one.
@@ -280,6 +288,10 @@ impl Store {
         self.set_local(ACTIVE, id)
     }
 
+    pub fn save_settings(&self, settings: &str) -> Result<()> {
+        self.set_local(SETTINGS, settings)
+    }
+
     // State of this installation alone: what is in front, where the window is.
     pub fn local(&self, key: &str) -> Result<Option<String>> {
         Ok(self
@@ -441,6 +453,13 @@ pub fn save_view(store: State<'_, Store>, id: String, view: String) -> Reply<()>
 #[tauri::command(async)]
 pub fn set_active(store: State<'_, Store>, id: String) -> Reply<()> {
     store.set_active(&id).map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn save_settings(store: State<'_, Store>, settings: String) -> Reply<()> {
+    store
+        .save_settings(&settings)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -898,5 +917,19 @@ mod tests {
             store.reopen_buffer(Some(&b)),
             Err(Error::NoSuchBuffer(_))
         ));
+    }
+
+    #[test]
+    fn the_session_brings_back_the_settings_as_they_were_saved() {
+        let store = memory();
+        assert_eq!(store.session().unwrap().settings, None);
+
+        store.save_settings(r#"{"size":15}"#).unwrap();
+        store.save_settings(r#"{"size":16}"#).unwrap();
+
+        assert_eq!(
+            store.session().unwrap().settings.as_deref(),
+            Some(r#"{"size":16}"#)
+        );
     }
 }

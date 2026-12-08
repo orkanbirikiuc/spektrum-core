@@ -2,9 +2,10 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { closeSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
-import { EditorState, type Extension } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import { EditorView, type KeyBinding, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { findPanel } from "./findPanel";
 
 // What the keyboard can ask for beyond editing. The editor always has the
 // focus, so every app shortcut is bound here.
@@ -22,6 +23,8 @@ export type Commands = {
   openSettings: () => void;
   // Copies the selection, or the whole text when nothing is selected, then dismisses.
   copyAndDismiss: (text: string) => void;
+  // One step larger or smaller, or with no step back to the default size.
+  textSize: (step: number) => void;
 };
 
 const highlightStyle = HighlightStyle.define([
@@ -41,8 +44,8 @@ const theme = EditorView.theme({
   "&": { height: "100%", color: "var(--fg)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": {
-    fontFamily: "var(--font-mono)",
-    fontSize: "var(--text-size)",
+    fontFamily: "var(--editor-font)",
+    fontSize: "var(--editor-size)",
     lineHeight: "var(--line-height)",
   },
   ".cm-content": { padding: "var(--space-2) 0 var(--space-6)", caretColor: "var(--fg-strong)" },
@@ -57,21 +60,6 @@ const theme = EditorView.theme({
     cursor: "default",
   },
   ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
-  ".cm-panel.cm-search": {
-    padding: "var(--space-1) var(--space-6) var(--space-1) var(--space-5)",
-    "& label": { fontSize: "inherit", color: "var(--fg-muted)" },
-    "& [name=close]": {
-      top: "var(--space-1)",
-      right: "var(--space-2)",
-      width: "18px",
-      height: "18px",
-      borderRadius: "4px",
-      color: "var(--fg-muted)",
-      fontSize: "14px",
-      lineHeight: "1",
-    },
-    "& [name=close]:hover": { backgroundColor: "var(--bg-active)", color: "var(--fg)" },
-  },
   ".cm-textfield": {
     width: "14em",
     padding: "2px var(--space-2)",
@@ -94,19 +82,6 @@ const theme = EditorView.theme({
   },
 });
 
-// The words on the find panel, which CodeMirror writes in lower case.
-const phrases = EditorState.phrases.of({
-  next: "Next",
-  previous: "Previous",
-  all: "All",
-  "match case": "Match case",
-  regexp: "Regex",
-  "by word": "Whole word",
-  replace: "Replace",
-  "replace all": "Replace all",
-  close: "Close",
-});
-
 function appKeymap(commands: Commands): KeyBinding[] {
   const run = (action: () => void) => () => {
     action();
@@ -127,6 +102,10 @@ function appKeymap(commands: Commands): KeyBinding[] {
     { key: "Mod-Shift-t", run: run(commands.reopenTab) },
     { key: "Mod-p", run: run(commands.switchTab) },
     { key: "Mod-,", run: run(commands.openSettings) },
+    { key: "Mod-=", run: run(() => commands.textSize(1)) },
+    { key: "Mod-+", run: run(() => commands.textSize(1)) },
+    { key: "Mod--", run: run(() => commands.textSize(-1)) },
+    { key: "Mod-0", run: run(() => commands.textSize(0)) },
     {
       key: "Mod-Shift-c",
       run: (view) => {
@@ -156,8 +135,7 @@ export function editorExtensions(commands: Commands): Extension {
     indentUnit.of("  "),
     markdown({ base: markdownLanguage, completeHTMLTags: false }),
     syntaxHighlighting(highlightStyle),
-    search({ top: true }),
-    phrases,
+    search({ top: true, createPanel: findPanel }),
     keymap.of([
       ...appKeymap(commands),
       ...searchKeymap,

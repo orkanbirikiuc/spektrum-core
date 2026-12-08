@@ -4,6 +4,7 @@
 
   --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --font-serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
   --text-size: 13px;
   --text-small: 12px;
   --line-height: 1.6;
@@ -14,6 +15,10 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+
+  /* The text being written. The owner's settings replace these two (src/appearance.ts). */
+  --editor-font: var(--font-mono);
+  --editor-size: 13px;
 
   --titlebar-height: 36px;
   --radius: 6px;
