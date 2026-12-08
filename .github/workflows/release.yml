@@ -1,0 +1,153 @@
+name: Release
+
+# A version tag builds both platforms, signs and notarises the Mac build, and
+# publishes a GitHub Release that installed copies update themselves from.
+# Run by hand it does everything but publish, as a rehearsal: the builds are
+# left as artifacts of the run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm ci
+
+      - name: Read the version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "spektrum") | .version')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "the tag $GITHUB_REF_NAME does not match the version $version in src-tauri/Cargo.toml"
+            exit 1
+          fi
+
+      # Everything that runs code from dependencies happens here, before any
+      # secret is in the environment. This also compiles the release binary.
+      - name: Verify
+        run: scripts/verify
+
+      - name: Bundle and sign (macOS)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/key.p8"
+          echo "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
+          npx tauri bundle --config src-tauri/tauri.release.conf.json
+
+          bundle=target/release/bundle
+          app="$bundle/macos/spektrum.app"
+          dmg="$bundle/dmg/spektrum_${VERSION}_aarch64.dmg"
+
+          # The bundler only warns when it skips notarisation, so ask for the proof.
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute -vv "$app"
+
+          # The bundler signs the disk image and stops there.
+          xcrun notarytool submit "$dmg" \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 30m --output-format json > "$RUNNER_TEMP/notary.json"
+          status="$(jq -r .status "$RUNNER_TEMP/notary.json")"
+          echo "notary status for the disk image: $status"
+          [ "$status" = "Accepted" ]
+          xcrun stapler staple "$dmg"
+          spctl --assess --type open --context context:primary-signature -vv "$dmg"
+
+          # The package the updater installs holds the same notarised app.
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$bundle/macos/spektrum.app.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/spektrum.app"
+          xcrun stapler validate "$RUNNER_TEMP/unpacked/spektrum.app"
+
+          mkdir dist
+          cp "$dmg" dist/
+          cp "$bundle/macos/spektrum.app.tar.gz" "dist/spektrum_${VERSION}_aarch64.app.tar.gz"
+          cp "$bundle/macos/spektrum.app.tar.gz.sig" "dist/spektrum_${VERSION}_aarch64.app.tar.gz.sig"
+          rm "$APPLE_API_KEY_PATH"
+
+      - name: Bundle and sign (Windows)
+        if: runner.os == 'Windows'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npx tauri bundle --config src-tauri/tauri.release.conf.json
+          mkdir dist
+          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe" dist/
+          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe.sig" dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spektrum-${{ runner.os }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          scripts/update-manifest "$version" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" dist > dist/latest.json
+          jq -e '.platforms | has("darwin-aarch64") and has("windows-x86_64")' dist/latest.json > /dev/null
+
+          # Installed copies look at the latest published release, so it is published
+          # only once every file is in place.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null)" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --draft --verify-tag --title "spektrum $version" --generate-notes \
+            dist/*.dmg dist/*.app.tar.gz dist/*-setup.exe dist/latest.json
+          gh release edit "$tag" --draft=false

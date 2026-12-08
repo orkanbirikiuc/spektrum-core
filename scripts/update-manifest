@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Prints the manifest the updater reads: the version and, for each platform whose
+# package is in the folder, where that package will be served and its signature.
+#   scripts/update-manifest <version> <base address> <folder>
+set -euo pipefail
+
+version="$1"
+base="${2%/}"
+dir="$3"
+
+platform() {
+  local name="$1" pattern="$2" package
+  package="$(find "$dir" -maxdepth 1 -name "$pattern" | head -n 1)"
+  [ -n "$package" ] || return 0
+  [ -f "$package.sig" ] || { echo "no signature beside $package" >&2; exit 1; }
+  jq -n --arg name "$name" --arg url "$base/$(basename "$package")" --rawfile signature "$package.sig" \
+    '{($name): {signature: ($signature | rtrimstr("\n")), url: $url}}'
+}
+
+{
+  platform darwin-aarch64 '*.app.tar.gz'
+  platform windows-x86_64 '*-setup.exe'
+} | jq -s --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{version: $version, pub_date: $date, platforms: add}'
