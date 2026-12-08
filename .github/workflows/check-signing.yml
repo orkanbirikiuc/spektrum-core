@@ -1,0 +1,80 @@
+name: Check signing
+
+# Proves the signing secrets work without building the app: signs and
+# notarises a one-line program, and signs a file with the updater key.
+# Run it by hand after a secret changes. It prints results, never values.
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Sign with the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/check.keychain-db"
+          password="$(uuidgen)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+          echo "the certificate file opens with its password"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo 'int main(void) { return 0; }' | clang -x c - -o "$RUNNER_TEMP/hello"
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$RUNNER_TEMP/hello"
+          codesign --verify --strict "$RUNNER_TEMP/hello"
+          echo "signed with the identity named in APPLE_SIGNING_IDENTITY"
+
+      - name: Notarise it
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          echo "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          ditto -c -k "$RUNNER_TEMP/hello" "$RUNNER_TEMP/hello.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/hello.zip" \
+            --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 20m --output-format json > "$RUNNER_TEMP/notary.json"
+          status="$(jq -r .status "$RUNNER_TEMP/notary.json")"
+          echo "notary status: $status"
+          [ "$status" = "Accepted" ]
+
+      - name: Sign with the updater key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The public half of the updater key. Not a secret.
+          UPDATER_PUBLIC_KEY: dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFREY1NTZDREM3QkQ3NzMKUldSejEzdmNiRlhmYnVUMjgzT1Z3SWoxM3JaM0tHQWJ4Q3d5OFM1TWJ4RUVqenRmVWMrQlZqSlMK
+        run: |
+          set -euo pipefail
+          echo spektrum > "$RUNNER_TEMP/sample"
+          npx --yes @tauri-apps/cli@2 signer sign "$RUNNER_TEMP/sample" > /dev/null
+          echo "the updater key opens with its password"
+          python3 - "$RUNNER_TEMP/sample.sig" <<'PY'
+          import base64, os, sys
+
+          def key_id(encoded):
+              line = base64.b64decode(encoded).decode().splitlines()[1]
+              return base64.b64decode(line)[2:10]
+
+          same = key_id(os.environ["UPDATER_PUBLIC_KEY"]) == key_id(open(sys.argv[1]).read())
+          print("the updater key is the pair of the public key" if same
+                else "the updater key is NOT the pair of the public key")
+          sys.exit(0 if same else 1)
+          PY
+
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/check.keychain-db" || true
