@@ -6,7 +6,6 @@ Done when: the owner works from a signed, installed build on both machines, and 
 - Signed builds: Developer ID and notarisation on macOS (an Apple Developer account exists). Windows stays unsigned for now (main)
 - An updater, so a new version installs itself on both machines (main)
 - Launch at login, once the app runs from a signed install (main)
-- The tab strip scrolls sideways instead of squeezing, with the active tab kept in view and the + pinned (main)
 - A tab switcher: one shortcut that lists every tab, open and closed, and filters as you type (main)
 - Settings: the summon shortcut, reporting a chord that fails to register (main)
 - Find and replace (main)
