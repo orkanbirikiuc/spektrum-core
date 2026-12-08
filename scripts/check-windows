@@ -2,12 +2,15 @@
 # Lints the Windows build from the Mac, to catch errors before a CI round trip.
 # Nothing is linked, so the tools the build scripts call for Windows (a resource
 # compiler, a C compiler and an archiver) are stand-ins that write empty files.
+# Only the resource compiler goes on the PATH: a stand-in named cc there would
+# also be taken as the linker for build scripts and macros, which run on the Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 stub="$(mktemp -d)"
 trap 'rm -rf "$stub"' EXIT
-cat > "$stub/llvm-rc" <<'STUB'
+mkdir "$stub/path"
+cat > "$stub/path/llvm-rc" <<'STUB'
 #!/bin/sh
 for arg in "$@"; do
   if [ "$arg" = "/?" ]; then
@@ -39,9 +42,9 @@ for arg in "$@"; do
   esac
 done
 STUB
-chmod +x "$stub/llvm-rc" "$stub/cc" "$stub/ar"
+chmod +x "$stub/path/llvm-rc" "$stub/cc" "$stub/ar"
 
-PATH="$stub:$PATH" \
+PATH="$stub/path:$PATH" \
   CC_x86_64_pc_windows_msvc="$stub/cc" \
   AR_x86_64_pc_windows_msvc="$stub/ar" \
   cargo clippy --target x86_64-pc-windows-msvc -- -D warnings
