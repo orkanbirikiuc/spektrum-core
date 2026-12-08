@@ -29,4 +29,7 @@
   --accent: light-dark(#0b62c4, #62aefc);
   --danger: light-dark(#c4291c, #ff6961);
   --selection: light-dark(rgb(10 132 255 / 0.22), rgb(10 132 255 / 0.4));
+  --border: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
+  --match: light-dark(rgb(255 204 0 / 0.35), rgb(255 214 10 / 0.28));
+  --match-current: light-dark(rgb(255 149 0 / 0.55), rgb(255 159 10 / 0.6));
 }

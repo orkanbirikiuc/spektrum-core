@@ -1,7 +1,8 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
+import { closeSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
+import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, type KeyBinding, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -41,6 +42,64 @@ const theme = EditorView.theme({
   },
   ".cm-content": { padding: "var(--space-2) 0 var(--space-6)", caretColor: "var(--fg-strong)" },
   ".cm-line": { padding: "0 var(--space-5)" },
+  ".cm-searchMatch": { backgroundColor: "var(--match)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--match-current)" },
+  ".cm-panels": {
+    backgroundColor: "var(--bg)",
+    color: "var(--fg)",
+    fontFamily: "var(--font-ui)",
+    fontSize: "var(--text-small)",
+    cursor: "default",
+  },
+  ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
+  ".cm-panel.cm-search": {
+    padding: "var(--space-1) var(--space-6) var(--space-1) var(--space-5)",
+    "& label": { fontSize: "inherit", color: "var(--fg-muted)" },
+    "& [name=close]": {
+      top: "var(--space-1)",
+      right: "var(--space-2)",
+      width: "18px",
+      height: "18px",
+      borderRadius: "4px",
+      color: "var(--fg-muted)",
+      fontSize: "14px",
+      lineHeight: "1",
+    },
+    "& [name=close]:hover": { backgroundColor: "var(--bg-active)", color: "var(--fg)" },
+  },
+  ".cm-textfield": {
+    width: "14em",
+    padding: "2px var(--space-2)",
+    border: "1px solid var(--border)",
+    borderRadius: "4px",
+    backgroundColor: "var(--bg)",
+    fontSize: "inherit",
+    outline: "none",
+    "&:focus": { borderColor: "var(--accent)" },
+  },
+  ".cm-button": {
+    padding: "2px var(--space-2)",
+    border: "1px solid var(--border)",
+    borderRadius: "4px",
+    backgroundColor: "var(--bg-hover)",
+    backgroundImage: "none",
+    fontSize: "inherit",
+    "&:hover": { backgroundColor: "var(--bg-active)" },
+    "&:active": { backgroundImage: "none" },
+  },
+});
+
+// The words on the find panel, which CodeMirror writes in lower case.
+const phrases = EditorState.phrases.of({
+  next: "Next",
+  previous: "Previous",
+  all: "All",
+  "match case": "Match case",
+  regexp: "Regex",
+  "by word": "Whole word",
+  replace: "Replace",
+  "replace all": "Replace all",
+  close: "Close",
 });
 
 function appKeymap(commands: Commands): KeyBinding[] {
@@ -48,11 +107,12 @@ function appKeymap(commands: Commands): KeyBinding[] {
     action();
     return true;
   };
-  return [
+  const bindings: KeyBinding[] = [
     {
       key: "Escape",
       run: (view) => {
         if (view.composing) return false;
+        if (searchPanelOpen(view.state)) return closeSearchPanel(view);
         commands.dismiss();
         return true;
       },
@@ -70,6 +130,8 @@ function appKeymap(commands: Commands): KeyBinding[] {
     })),
     { key: "Mod-9", run: run(() => commands.goToTab(Number.POSITIVE_INFINITY)) },
   ];
+  // The find panel holds the focus while it is typed in. These work from there too.
+  return bindings.map((binding) => ({ ...binding, scope: "editor search-panel" }));
 }
 
 export function editorExtensions(commands: Commands): Extension {
@@ -79,7 +141,15 @@ export function editorExtensions(commands: Commands): Extension {
     indentUnit.of("  "),
     markdown({ base: markdownLanguage, completeHTMLTags: false }),
     syntaxHighlighting(highlightStyle),
-    keymap.of([...appKeymap(commands), indentWithTab, ...defaultKeymap, ...historyKeymap]),
+    search({ top: true }),
+    phrases,
+    keymap.of([
+      ...appKeymap(commands),
+      ...searchKeymap,
+      indentWithTab,
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
     theme,
   ];
 }
