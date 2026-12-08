@@ -57,7 +57,7 @@ pub fn start(app: &AppHandle) {
     thread::spawn(move || {
         thread::sleep(FIRST_CHECK);
         loop {
-            check(&app);
+            check(&app, false);
             thread::sleep(INTERVAL);
         }
     });
@@ -71,7 +71,7 @@ pub fn act(app: &AppHandle) {
         if found {
             install(&app);
         } else {
-            check(&app);
+            check(&app, true);
         }
     });
 }
@@ -130,7 +130,9 @@ fn describe(
     }
 }
 
-fn check(app: &AppHandle) {
+// A check the owner asked for reports its failure in the menu. One the app
+// made by itself fails quietly: being offline is not news.
+fn check(app: &AppHandle, asked: bool) {
     {
         let mut inner = state(app);
         if inner.activity != Activity::Idle {
@@ -157,7 +159,12 @@ fn check(app: &AppHandle) {
                 inner.update = update;
             }
             // An update found earlier stays on offer when a later check fails.
-            Err(error) => inner.error = Some(brief("Could not check for updates", &error)),
+            Err(error) => {
+                let text = brief("Could not check for updates", &error);
+                if asked {
+                    inner.error = Some(text);
+                }
+            }
         }
     }
     tray::refresh(app);
