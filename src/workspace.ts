@@ -22,8 +22,9 @@ export type Backend = {
 
 type Hooks = {
   onDismiss: () => void;
-  // The keyboard asked for the list of every tab.
+  // The keyboard asked for the list of every tab, or for the settings.
   onSwitcher: () => void;
+  onSettings: () => void;
   // A message while something is wrong, undefined once it is right again.
   onProblem: (message: string | undefined) => void;
 };
@@ -71,6 +72,7 @@ export class Workspace {
         previousTab: () => this.step(-1),
         goToTab: (index) => this.goTo(index),
         switchTab: hooks.onSwitcher,
+        openSettings: hooks.onSettings,
       }),
       EditorView.updateListener.of((update) => this.onUpdate(update)),
     ];

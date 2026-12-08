@@ -19,6 +19,7 @@ export type Commands = {
   goToTab: (index: number) => void;
   // Opens the list of every tab, open and closed.
   switchTab: () => void;
+  openSettings: () => void;
 };
 
 const highlightStyle = HighlightStyle.define([
@@ -123,6 +124,7 @@ function appKeymap(commands: Commands): KeyBinding[] {
     { key: "Mod-w", run: run(commands.closeTab) },
     { key: "Mod-Shift-t", run: run(commands.reopenTab) },
     { key: "Mod-p", run: run(commands.switchTab) },
+    { key: "Mod-,", run: run(commands.openSettings) },
     { key: "Ctrl-Tab", run: run(commands.nextTab) },
     { key: "Ctrl-Shift-Tab", run: run(commands.previousTab) },
     { mac: "Cmd-}", win: "Ctrl-PageDown", run: run(commands.nextTab) },

@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "What the scratchpad window may ask of the core.",
   "windows": ["main"],
-  "permissions": ["core:window:allow-start-dragging", "core:window:deny-internal-toggle-maximize"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:deny-internal-toggle-maximize"
+  ]
 }

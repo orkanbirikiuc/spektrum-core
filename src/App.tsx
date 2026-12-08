@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import * as core from "./core";
 import { EditorHost } from "./EditorHost";
+import { Settings } from "./Settings";
 import { Switcher } from "./Switcher";
 import { TabStrip } from "./TabStrip";
 import { Workspace } from "./workspace";
 
+// What floats over the editor, one at a time.
+type Overlay = "switcher" | "settings";
+
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [problem, setProblem] = useState<string>();
-  const [switching, setSwitching] = useState(false);
+  const [overlay, setOverlay] = useState<Overlay>();
 
   useEffect(() => {
     let current = true;
@@ -18,7 +22,8 @@ export function App() {
         setWorkspace(
           new Workspace(core, session, {
             onDismiss: core.hideWindow,
-            onSwitcher: () => setSwitching(true),
+            onSwitcher: () => setOverlay("switcher"),
+            onSettings: () => setOverlay("settings"),
             onProblem: setProblem,
           }),
         );
@@ -30,9 +35,11 @@ export function App() {
     };
   }, []);
 
-  // The keyboard goes back to the editor, wherever the switcher leaves it.
-  const closeSwitcher = useCallback(() => {
-    setSwitching(false);
+  useEffect(() => core.onSettingsRequested(() => setOverlay("settings")), []);
+
+  // The keyboard goes back to the editor, wherever the overlay leaves it.
+  const closeOverlay = useCallback(() => {
+    setOverlay(undefined);
     workspace?.focus();
   }, [workspace]);
 
@@ -43,7 +50,16 @@ export function App() {
         {problem && <span className="problem">{problem}</span>}
       </header>
       {workspace && <EditorHost workspace={workspace} />}
-      {workspace && switching && <Switcher workspace={workspace} onClose={closeSwitcher} />}
+      {workspace && overlay === "switcher" && (
+        <Switcher workspace={workspace} onClose={closeOverlay} />
+      )}
+      {overlay === "settings" && (
+        <Settings
+          read={core.summonShortcut}
+          change={core.setSummonShortcut}
+          onClose={closeOverlay}
+        />
+      )}
     </div>
   );
 }

@@ -98,6 +98,7 @@ function setup(texts: string[], saved: Saved = {}) {
     {
       onDismiss: () => {},
       onSwitcher: () => {},
+      onSettings: () => {},
       onProblem,
     },
   );

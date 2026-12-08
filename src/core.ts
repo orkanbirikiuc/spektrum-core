@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 // An open buffer is a tab. `position` is its place in the strip. `view` is the
 // cursor and scroll as the UI last stored them.
@@ -48,6 +49,24 @@ export function reopenBuffer(id?: string): Promise<Buffer | null> {
 // Most recently closed first. With a query, only those whose text holds it.
 export function closedBuffers(query: string): Promise<Closed[]> {
   return invoke("closed_buffers", { query });
+}
+
+// The chord that shows and hides the window, and whether the system gave it to us.
+export type Summon = { chord: string; registered: boolean };
+
+export function summonShortcut(): Promise<Summon> {
+  return invoke("summon_shortcut");
+}
+
+// Rejects with the reason when the system refuses the chord. The old one then stays.
+export function setSummonShortcut(chord: string): Promise<Summon> {
+  return invoke("set_summon_shortcut", { chord });
+}
+
+// The tray menu asked for the settings. Returns the way to stop listening.
+export function onSettingsRequested(handler: () => void): () => void {
+  const stop = listen("settings", handler);
+  return () => void stop.then((unlisten) => unlisten());
 }
 
 // Lets the core time the show path. It ignores this unless SPEKTRUM_MEASURE is set.

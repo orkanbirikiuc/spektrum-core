@@ -168,8 +168,9 @@ button {
   -webkit-user-select: text;
 }
 
-/* The tab switcher floats over the editor. The title bar stays free to drag. */
-.switcher-layer {
+/* The tab switcher and the settings float over the editor. The title bar
+   stays free to drag, and a press beside the panel reaches what is under it. */
+.overlay-layer {
   position: fixed;
   inset: var(--titlebar-height) 0 0;
   z-index: 400;
@@ -180,17 +181,21 @@ button {
   pointer-events: none;
 }
 
-.switcher {
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
+.overlay {
   width: min(560px, 100%);
   max-height: min(440px, 100%);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
+  outline: none;
   background: var(--bg-raised);
   box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+
+.switcher {
+  display: flex;
+  flex-direction: column;
 }
 
 .switcher-query {
@@ -267,5 +272,56 @@ button {
 .switcher-note {
   padding: var(--space-2);
   color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.settings {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.settings-heading {
+  margin: 0 0 var(--space-3);
+  color: var(--fg-strong);
+  font-size: var(--text-size);
+  font-weight: 600;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.settings-label {
+  flex: 1;
+}
+
+.chord {
+  padding: 3px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+  font: inherit;
+}
+
+.chord[data-recording] {
+  border-color: var(--accent);
+  color: var(--fg-muted);
+}
+
+.text-button {
+  padding: 3px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.text-button:hover {
+  background: var(--bg-hover);
+}
+
+.settings-problem {
+  margin: var(--space-3) 0 0;
+  color: var(--danger);
   font-size: var(--text-small);
 }

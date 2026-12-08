@@ -30,7 +30,9 @@ pub fn run() {
             store::create_buffer,
             store::close_buffer,
             store::reopen_buffer,
-            store::closed_buffers
+            store::closed_buffers,
+            shortcut::summon_shortcut,
+            shortcut::set_summon_shortcut
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -45,9 +47,9 @@ pub fn run() {
 
             let handle = app.handle();
             window::create(handle)?;
-            let registered = shortcut::register(handle);
+            shortcut::start(handle);
             update::start(handle);
-            tray::create(handle, registered.is_ok())?;
+            tray::create(handle)?;
             Ok(())
         })
         .run(tauri::generate_context!())

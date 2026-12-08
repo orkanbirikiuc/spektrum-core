@@ -1,80 +1,37 @@
+use std::sync::Mutex;
+
 use tauri::{
-    AppHandle, Manager, Wry,
-    menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder},
+    AppHandle, Emitter, Manager, Wry,
+    menu::{CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItem, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
 use crate::{autostart, shortcut, update, window};
 
-// The items whose text or state changes after the menu is built.
+const ID: &str = "main";
+
+// The items whose text or state changes while the menu stands.
 struct Items {
     version: MenuItem<Wry>,
     update: Option<MenuItem<Wry>>,
     autostart: Option<CheckMenuItem<Wry>>,
 }
 
-pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
-    let name = &app.package_info().name;
-    let show = MenuItemBuilder::with_id("show", format!("Show {name}"));
-    let show = if shortcut_registered {
-        show.accelerator(shortcut::SUMMON)
-    } else {
-        show
-    }
-    .build(app)?;
-    let unavailable = MenuItemBuilder::with_id(
-        "shortcut-unavailable",
-        format!("{} is taken by another app", shortcut::SUMMON),
-    )
-    .enabled(false)
-    .build(app)?;
-    let autostart = if autostart::AVAILABLE {
-        Some(
-            CheckMenuItemBuilder::with_id("autostart", autostart::LABEL)
-                .checked(autostart::enabled(app))
-                .build(app)?,
-        )
-    } else {
-        None
-    };
-    let lines = update::lines(app);
-    let version = MenuItemBuilder::with_id("version", lines.info)
-        .enabled(false)
-        .build(app)?;
-    let update = if update::ENABLED {
-        Some(
-            MenuItemBuilder::with_id("update", lines.action)
-                .enabled(lines.enabled)
-                .build(app)?,
-        )
-    } else {
-        None
-    };
-    let quit = MenuItemBuilder::with_id("quit", format!("Quit {name}")).build(app)?;
+struct Live(Mutex<Items>);
 
-    let mut menu = MenuBuilder::new(app).item(&show);
-    if !shortcut_registered {
-        menu = menu.item(&unavailable);
-    }
-    if let Some(autostart) = &autostart {
-        menu = menu.separator().item(autostart);
-    }
-    menu = menu.separator().item(&version);
-    if let Some(update) = &update {
-        menu = menu.item(update);
-    }
-    let menu = menu.separator().item(&quit).build()?;
-    app.manage(Items {
-        version,
-        update,
-        autostart,
-    });
+pub fn create(app: &AppHandle) -> tauri::Result<()> {
+    let (menu, items) = menu(app)?;
+    app.manage(Live(Mutex::new(items)));
 
-    let tray = TrayIconBuilder::with_id("main")
-        .tooltip(name)
+    let tray = TrayIconBuilder::with_id(ID)
+        .tooltip(&app.package_info().name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => window::show(app),
+            "settings" => {
+                window::show(app);
+                let _ = app.emit("settings", ());
+            }
             "autostart" => toggle_autostart(app),
             "update" => update::act(app),
             "quit" => app.exit(0),
@@ -118,11 +75,97 @@ pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-// Brings the update lines in line with what the updater knows.
-pub fn refresh(app: &AppHandle) {
-    let Some(items) = app.try_state::<Items>() else {
+fn menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, Items)> {
+    let name = &app.package_info().name;
+    let summon = shortcut::summon(app);
+    let show = MenuItemBuilder::with_id("show", format!("Show {name}"));
+    let show = if summon.registered {
+        show.accelerator(&summon.chord)
+    } else {
+        show
+    }
+    .build(app)?;
+    let unavailable = MenuItemBuilder::with_id(
+        "shortcut-unavailable",
+        format!("{} is taken by another app", summon.chord),
+    )
+    .enabled(false)
+    .build(app)?;
+    let settings = MenuItemBuilder::with_id("settings", "Settings…").build(app)?;
+    let autostart = if autostart::AVAILABLE {
+        Some(
+            CheckMenuItemBuilder::with_id("autostart", autostart::LABEL)
+                .checked(autostart::enabled(app))
+                .build(app)?,
+        )
+    } else {
+        None
+    };
+    let lines = update::lines(app);
+    let version = MenuItemBuilder::with_id("version", lines.info)
+        .enabled(false)
+        .build(app)?;
+    let update = if update::ENABLED {
+        Some(
+            MenuItemBuilder::with_id("update", lines.action)
+                .enabled(lines.enabled)
+                .build(app)?,
+        )
+    } else {
+        None
+    };
+    let quit = MenuItemBuilder::with_id("quit", format!("Quit {name}")).build(app)?;
+
+    let mut menu = MenuBuilder::new(app).item(&show);
+    if !summon.registered {
+        menu = menu.item(&unavailable);
+    }
+    menu = menu.separator().item(&settings);
+    if let Some(autostart) = &autostart {
+        menu = menu.item(autostart);
+    }
+    menu = menu.separator().item(&version);
+    if let Some(update) = &update {
+        menu = menu.item(update);
+    }
+    let menu = menu.separator().item(&quit).build()?;
+    Ok((
+        menu,
+        Items {
+            version,
+            update,
+            autostart,
+        },
+    ))
+}
+
+// Builds the menu again, for a change that adds or removes a line: the
+// summon shortcut and whether the system gave it to us.
+pub fn rebuild(app: &AppHandle) {
+    let (Some(tray), Some(live)) = (app.tray_by_id(ID), app.try_state::<Live>()) else {
         return;
     };
+    match menu(app) {
+        Ok((menu, items)) => {
+            let _ = tray.set_menu(Some(menu));
+            *live
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = items;
+        }
+        Err(error) => eprintln!("spektrum: could not rebuild the tray menu: {error}"),
+    }
+}
+
+// Brings the update lines in line with what the updater knows.
+pub fn refresh(app: &AppHandle) {
+    let Some(live) = app.try_state::<Live>() else {
+        return;
+    };
+    let items = live
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let lines = update::lines(app);
     let _ = items.version.set_text(lines.info);
     if let Some(update) = &items.update {
@@ -131,9 +174,18 @@ pub fn refresh(app: &AppHandle) {
     }
 }
 
+fn autostart_item(app: &AppHandle) -> Option<CheckMenuItem<Wry>> {
+    let live = app.try_state::<Live>()?;
+    let items = live
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    items.autostart.clone()
+}
+
 // The click has already flipped the check mark. The system has the last word.
 fn toggle_autostart(app: &AppHandle) {
-    let Some(item) = app.state::<Items>().autostart.clone() else {
+    let Some(item) = autostart_item(app) else {
         return;
     };
     let wanted = item.is_checked().unwrap_or(false);
@@ -149,7 +201,7 @@ fn toggle_autostart(app: &AppHandle) {
 }
 
 fn refresh_autostart(app: &AppHandle) {
-    if let Some(item) = &app.state::<Items>().autostart {
+    if let Some(item) = autostart_item(app) {
         let _ = item.set_checked(autostart::enabled(app));
     }
 }

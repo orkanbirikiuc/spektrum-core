@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ago, type Entry } from "./tabSearch";
+import { useDismiss } from "./useDismiss";
 import type { Workspace } from "./workspace";
 
 // More rows than this are not drawn. Typing narrows the list.
@@ -36,18 +37,7 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
 
   useEffect(() => field.current?.focus(), []);
 
-  // A press anywhere else closes it, and so does the window losing the focus.
-  useEffect(() => {
-    const away = (event: MouseEvent) => {
-      if (!panel.current?.contains(event.target as Node)) onClose();
-    };
-    document.addEventListener("mousedown", away);
-    window.addEventListener("blur", onClose);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      window.removeEventListener("blur", onClose);
-    };
-  }, [onClose]);
+  useDismiss(panel, onClose);
 
   useLayoutEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: "nearest" });
@@ -76,8 +66,8 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
   };
 
   return (
-    <div className="switcher-layer">
-      <div ref={panel} className="switcher" role="dialog" aria-label="Tabs">
+    <div className="overlay-layer">
+      <div ref={panel} className="overlay switcher" role="dialog" aria-label="Tabs">
         <input
           className="switcher-query"
           aria-label="Find a tab"
