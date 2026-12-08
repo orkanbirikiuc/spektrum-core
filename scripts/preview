@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Photographs the interface in headless Chrome with a stand-in for the core
+# (src/preview.ts), so a session that cannot see the app's window can still look
+# at what it built. Chrome is not the app's webview: this shows layout and
+# colour, not how the app feels.
+#   scripts/preview [folder]      PNGs go to the folder, target/preview by default
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+out="${1:-target/preview}"
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -x "$chrome" ] || { echo "preview: Google Chrome is not installed"; exit 1; }
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+
+npx vite --port 1421 --strictPort > "$out/server.log" 2>&1 &
+server=$!
+profile="$(mktemp -d)"
+trap 'kill "$server" 2> /dev/null; rm -rf "$profile"' EXIT
+until grep -q "Local:" "$out/server.log" 2> /dev/null; do
+  kill -0 "$server" 2> /dev/null || { cat "$out/server.log"; exit 1; }
+  sleep 0.2
+done
+
+shot() {
+  local name="$1" query="$2"
+  for scheme in light dark; do
+    "$chrome" --headless=new --user-data-dir="$profile" --hide-scrollbars \
+      --window-size=720,480 --force-device-scale-factor=2 --virtual-time-budget=3000 \
+      --screenshot="$out/$name-$scheme.png" \
+      "http://localhost:1421/preview.html?scheme=$scheme&$query" > /dev/null 2>&1
+    echo "$out/$name-$scheme.png"
+  done
+}
+
+shot editor "tabs=3"
+shot tabs "tabs=14"
+shot find "show=find&q=deploy"
+shot switcher "show=switcher"
+shot switcher-query "show=switcher&q=deploy"
+shot settings "show=settings"
+shot serif-16 "settings=%7B%22font%22%3A%22serif%22%2C%22size%22%3A16%7D&show=find&q=deploy"
