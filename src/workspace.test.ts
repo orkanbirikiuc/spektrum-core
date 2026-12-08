@@ -92,13 +92,16 @@ afterEach(() => {
 function setup(texts: string[], saved: Saved = {}) {
   const core = fakeCore(texts, saved.views);
   const onProblem = vi.fn();
+  const onDismiss = vi.fn();
+  const onCopy = vi.fn(async (_text: string) => {});
   const workspace = new Workspace(
     core.backend,
     { buffers: core.open.map((buffer) => ({ ...buffer })), active: saved.active ?? null },
     {
-      onDismiss: () => {},
+      onDismiss,
       onSwitcher: () => {},
       onSettings: () => {},
+      onCopy,
       onProblem,
     },
   );
@@ -114,7 +117,23 @@ function setup(texts: string[], saved: Saved = {}) {
     const { anchor, head } = view().state.selection.main;
     return [anchor, head];
   };
-  return { workspace, core, onProblem, view, type, titles, text, cursor };
+  const press = (key: string, keyCode: number, init: KeyboardEventInit = {}) =>
+    view().contentDOM.dispatchEvent(
+      new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true, ...init }),
+    );
+  return {
+    workspace,
+    core,
+    onProblem,
+    onDismiss,
+    onCopy,
+    view,
+    type,
+    titles,
+    text,
+    cursor,
+    press,
+  };
 }
 
 test("the title is the first line with text, without heading marks", () => {
@@ -326,4 +345,31 @@ test("a closed tab picked by id comes back as the last tab, in front", async () 
   expect(titles()).toEqual(["gamma", "alpha"]);
   expect(workspace.getTabs().activeId).toBe("b0");
   expect(text()).toBe("alpha");
+});
+
+test("copy and hide takes the selection, or the whole text, and hides once it is copied", async () => {
+  const { view, onCopy, onDismiss, press } = setup(["first line\nsecond line"]);
+
+  press("C", 67, { ctrlKey: true, shiftKey: true });
+  await Promise.resolve();
+  expect(onCopy).toHaveBeenLastCalledWith("first line\nsecond line");
+  expect(onDismiss).toHaveBeenCalledOnce();
+
+  view().dispatch({ selection: { anchor: 0, head: 5 } });
+  press("C", 67, { ctrlKey: true, shiftKey: true });
+  await Promise.resolve();
+  expect(onCopy).toHaveBeenLastCalledWith("first");
+  expect(view().state.doc.toString()).toBe("first line\nsecond line");
+});
+
+test("a copy that fails is reported and the window stays", async () => {
+  const { onCopy, onDismiss, onProblem, press } = setup(["text"]);
+  onCopy.mockRejectedValueOnce("denied");
+
+  press("C", 67, { ctrlKey: true, shiftKey: true });
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(onDismiss).not.toHaveBeenCalled();
+  expect(onProblem).toHaveBeenCalledWith("Not copied: denied");
 });

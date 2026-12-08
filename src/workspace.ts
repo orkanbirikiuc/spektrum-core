@@ -25,6 +25,8 @@ type Hooks = {
   // The keyboard asked for the list of every tab, or for the settings.
   onSwitcher: () => void;
   onSettings: () => void;
+  // Puts text on the clipboard.
+  onCopy: (text: string) => Promise<void>;
   // A message while something is wrong, undefined once it is right again.
   onProblem: (message: string | undefined) => void;
 };
@@ -73,6 +75,7 @@ export class Workspace {
         goToTab: (index) => this.goTo(index),
         switchTab: hooks.onSwitcher,
         openSettings: hooks.onSettings,
+        copyAndDismiss: (text) => this.copyAndDismiss(text),
       }),
       EditorView.updateListener.of((update) => this.onUpdate(update)),
     ];
@@ -178,6 +181,15 @@ export class Workspace {
 
   focus(): void {
     this.view?.focus();
+  }
+
+  // The window goes only once the text is on the clipboard, so a copy that
+  // failed is not mistaken for one that worked.
+  private copyAndDismiss(text: string): void {
+    this.hooks.onCopy(text).then(
+      () => this.hooks.onDismiss(),
+      (error) => this.hooks.onProblem(`Not copied: ${error}`),
+    );
   }
 
   // Every tab the switcher can offer for a query: the open ones in strip

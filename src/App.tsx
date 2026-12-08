@@ -24,6 +24,7 @@ export function App() {
             onDismiss: core.hideWindow,
             onSwitcher: () => setOverlay("switcher"),
             onSettings: () => setOverlay("settings"),
+            onCopy: (text) => navigator.clipboard.writeText(text),
             onProblem: setProblem,
           }),
         );

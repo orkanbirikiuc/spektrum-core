@@ -23,6 +23,7 @@ function mount(dismiss: () => void, doc = "", newTab = () => {}): EditorView {
     goToTab: unused,
     switchTab: unused,
     openSettings: unused,
+    copyAndDismiss: unused,
   };
   view = new EditorView({
     parent: document.body,

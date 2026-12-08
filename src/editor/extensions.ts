@@ -20,6 +20,8 @@ export type Commands = {
   // Opens the list of every tab, open and closed.
   switchTab: () => void;
   openSettings: () => void;
+  // Copies the selection, or the whole text when nothing is selected, then dismisses.
+  copyAndDismiss: (text: string) => void;
 };
 
 const highlightStyle = HighlightStyle.define([
@@ -125,6 +127,14 @@ function appKeymap(commands: Commands): KeyBinding[] {
     { key: "Mod-Shift-t", run: run(commands.reopenTab) },
     { key: "Mod-p", run: run(commands.switchTab) },
     { key: "Mod-,", run: run(commands.openSettings) },
+    {
+      key: "Mod-Shift-c",
+      run: (view) => {
+        const { from, to, empty } = view.state.selection.main;
+        commands.copyAndDismiss(empty ? view.state.doc.toString() : view.state.sliceDoc(from, to));
+        return true;
+      },
+    },
     { key: "Ctrl-Tab", run: run(commands.nextTab) },
     { key: "Ctrl-Shift-Tab", run: run(commands.previousTab) },
     { mac: "Cmd-}", win: "Ctrl-PageDown", run: run(commands.nextTab) },
