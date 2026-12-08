@@ -1,10 +1,15 @@
 use tauri::{
-    AppHandle,
-    menu::{MenuBuilder, MenuItemBuilder},
+    AppHandle, Manager, Wry,
+    menu::{MenuBuilder, MenuItem, MenuItemBuilder},
     tray::TrayIconBuilder,
 };
 
-use crate::{shortcut, window};
+use crate::{shortcut, update, window};
+
+struct UpdateItems {
+    info: MenuItem<Wry>,
+    action: Option<MenuItem<Wry>>,
+}
 
 pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
     let name = &app.package_info().name;
@@ -21,19 +26,38 @@ pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
     )
     .enabled(false)
     .build(app)?;
+    let lines = update::lines(app);
+    let info = MenuItemBuilder::with_id("version", lines.info)
+        .enabled(false)
+        .build(app)?;
+    let action = if update::ENABLED {
+        Some(
+            MenuItemBuilder::with_id("update", lines.action)
+                .enabled(lines.enabled)
+                .build(app)?,
+        )
+    } else {
+        None
+    };
     let quit = MenuItemBuilder::with_id("quit", format!("Quit {name}")).build(app)?;
 
     let mut menu = MenuBuilder::new(app).item(&show);
     if !shortcut_registered {
         menu = menu.item(&unavailable);
     }
+    menu = menu.separator().item(&info);
+    if let Some(action) = &action {
+        menu = menu.item(action);
+    }
     let menu = menu.separator().item(&quit).build()?;
+    app.manage(UpdateItems { info, action });
 
     let tray = TrayIconBuilder::with_id("main")
         .tooltip(name)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => window::show(app),
+            "update" => update::act(app),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -67,4 +91,17 @@ pub fn create(app: &AppHandle, shortcut_registered: bool) -> tauri::Result<()> {
 
     tray.build(app)?;
     Ok(())
+}
+
+// Brings the update lines in line with what the updater knows.
+pub fn refresh(app: &AppHandle) {
+    let Some(items) = app.try_state::<UpdateItems>() else {
+        return;
+    };
+    let lines = update::lines(app);
+    let _ = items.info.set_text(lines.info);
+    if let Some(action) = &items.action {
+        let _ = action.set_text(lines.action);
+        let _ = action.set_enabled(lines.enabled);
+    }
 }

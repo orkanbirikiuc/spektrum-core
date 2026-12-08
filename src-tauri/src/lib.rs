@@ -2,6 +2,7 @@ mod measure;
 mod shortcut;
 mod store;
 mod tray;
+mod update;
 mod window;
 
 use tauri::Manager;
@@ -11,7 +12,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             window::show(app);
         }))
-        .plugin(shortcut::plugin());
+        .plugin(shortcut::plugin())
+        .plugin(update::plugin());
 
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init()).menu(edit_menu);
@@ -42,6 +44,7 @@ pub fn run() {
             let handle = app.handle();
             window::create(handle)?;
             let registered = shortcut::register(handle);
+            update::start(handle);
             tray::create(handle, registered.is_ok())?;
             Ok(())
         })
