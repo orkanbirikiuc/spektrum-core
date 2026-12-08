@@ -1,6 +1,6 @@
 [package]
 name = "spektrum"
-version = "0.1.0"
+version = "0.1.1"
 description = "A scratchpad summoned with a global shortcut"
 edition = "2024"
 publish = false
