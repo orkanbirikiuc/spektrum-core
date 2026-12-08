@@ -1,3 +1,4 @@
+mod autostart;
 mod measure;
 mod shortcut;
 mod store;
