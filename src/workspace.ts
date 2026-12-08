@@ -1,9 +1,10 @@
 import { EditorState, type Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import type { Buffer, Session } from "./core";
+import type { Buffer, Closed, Session } from "./core";
 import { type Autosave, createAutosave } from "./editor/autosave";
 import { editorExtensions } from "./editor/extensions";
 import { parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
+import { type Entry, matchTab, titleFrom } from "./tabSearch";
 
 export type TabInfo = { id: string; title: string };
 export type Tabs = { tabs: readonly TabInfo[]; activeId: string };
@@ -13,13 +14,16 @@ export type Backend = {
   saveBuffer: (id: string, content: string) => Promise<void>;
   createBuffer: () => Promise<Buffer>;
   closeBuffer: (id: string) => Promise<Buffer | null>;
-  reopenBuffer: () => Promise<Buffer | null>;
+  reopenBuffer: (id?: string) => Promise<Buffer | null>;
+  closedBuffers: (query: string) => Promise<Closed[]>;
   saveView: (id: string, view: string) => Promise<void>;
   setActive: (id: string) => Promise<void>;
 };
 
 type Hooks = {
   onDismiss: () => void;
+  // The keyboard asked for the list of every tab.
+  onSwitcher: () => void;
   // A message while something is wrong, undefined once it is right again.
   onProblem: (message: string | undefined) => void;
 };
@@ -34,14 +38,8 @@ type Tab = {
   view?: ViewState;
 };
 
-// The first line with text, without Markdown heading marks.
 export function titleOf(doc: Text): string {
-  const last = Math.min(doc.lines, 100);
-  for (let number = 1; number <= last; number++) {
-    const text = doc.line(number).text.trim();
-    if (text) return text.replace(/^#{1,6}\s+/, "").slice(0, 80);
-  }
-  return "";
+  return titleFrom(doc.iterLines());
 }
 
 // The open tabs and the one editor view that shows the active tab.
@@ -72,6 +70,7 @@ export class Workspace {
         nextTab: () => this.step(1),
         previousTab: () => this.step(-1),
         goToTab: (index) => this.goTo(index),
+        switchTab: hooks.onSwitcher,
       }),
       EditorView.updateListener.of((update) => this.onUpdate(update)),
     ];
@@ -164,14 +163,42 @@ export class Workspace {
     });
   }
 
-  reopenTab(): Promise<void> {
+  // The most recently closed tab where it was, or the one named, as the last tab.
+  reopenTab(id?: string): Promise<void> {
     return this.run("Could not reopen the tab", async () => {
-      const buffer = await this.backend.reopenBuffer();
+      const buffer = await this.backend.reopenBuffer(id);
       if (!buffer) return;
       this.stash();
       this.tabs.splice(buffer.position, 0, this.toTab(buffer));
       this.show(buffer.id);
     });
+  }
+
+  focus(): void {
+    this.view?.focus();
+  }
+
+  // Every tab the switcher can offer for a query: the open ones in strip
+  // order from what the editor holds now, then the closed ones from the core.
+  findOpen(query: string): Entry[] {
+    return this.tabs.flatMap((tab) => {
+      const doc = this.docOf(tab.id);
+      const entry = matchTab(
+        { id: tab.id, title: tab.title, lines: () => doc?.iterLines() ?? [] },
+        query,
+      );
+      return entry ? [entry] : [];
+    });
+  }
+
+  async findClosed(query: string): Promise<Entry[]> {
+    const closed = await this.backend.closedBuffers(query);
+    return closed.map(({ id, head, excerpt, closed_at }) => ({
+      id,
+      title: titleFrom(head.split("\n")),
+      closedAt: closed_at,
+      ...(excerpt === null ? {} : { excerpt }),
+    }));
   }
 
   private step(by: number): void {

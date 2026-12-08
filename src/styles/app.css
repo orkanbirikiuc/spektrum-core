@@ -167,3 +167,105 @@ button {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* The tab switcher floats over the editor. The title bar stays free to drag. */
+.switcher-layer {
+  position: fixed;
+  inset: var(--titlebar-height) 0 0;
+  z-index: 400;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-1) var(--space-4) var(--space-4);
+  pointer-events: none;
+}
+
+.switcher {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(440px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow);
+}
+
+.switcher-query {
+  flex: none;
+  height: 38px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.switcher-query::placeholder {
+  color: var(--fg-faint);
+}
+
+.switcher-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.switcher-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.switcher-row:hover {
+  background: var(--bg-hover);
+}
+
+.switcher-row[data-selected] {
+  background: var(--bg-active);
+}
+
+.switcher-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.switcher-name,
+.switcher-excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-name {
+  flex: 1;
+}
+
+.switcher-closed {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: var(--text-small);
+}
+
+.switcher-excerpt {
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.switcher-note {
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}

@@ -51,13 +51,27 @@ function fakeCore(texts: string[], views: Record<string, string> = {}) {
       open.push(fresh(0));
       return { ...(open[0] as Buffer) };
     }),
-    reopenBuffer: vi.fn(async () => {
-      const buffer = closed.pop();
+    reopenBuffer: vi.fn(async (id?: string) => {
+      const index = id === undefined ? closed.length - 1 : closed.findIndex((b) => b.id === id);
+      if (id !== undefined && index === -1) throw new Error(`no buffer with id ${id}`);
+      const [buffer] = closed.splice(index, 1);
       if (!buffer) return null;
-      open.splice(Math.min(buffer.position, open.length), 0, buffer);
+      const position = id === undefined ? Math.min(buffer.position, open.length) : open.length;
+      open.splice(position, 0, buffer);
       renumber();
       return { ...buffer };
     }),
+    closedBuffers: vi.fn(async (query: string) =>
+      closed
+        .filter((buffer) => buffer.content.toLowerCase().includes(query.toLowerCase()))
+        .reverse()
+        .map((buffer, index) => ({
+          id: buffer.id,
+          head: buffer.content,
+          excerpt: query ? buffer.content : null,
+          closed_at: 1000 - index,
+        })),
+    ),
     saveView: vi.fn(async (id: string, view: string) => {
       const buffer = open.find((candidate) => candidate.id === id);
       if (buffer) buffer.view = view;
@@ -83,6 +97,7 @@ function setup(texts: string[], saved: Saved = {}) {
     { buffers: core.open.map((buffer) => ({ ...buffer })), active: saved.active ?? null },
     {
       onDismiss: () => {},
+      onSwitcher: () => {},
       onProblem,
     },
   );
@@ -269,4 +284,45 @@ test("a reopened tab has its cursor back", async () => {
 
   expect(text()).toBe("beta");
   expect(cursor()).toEqual([3, 3]);
+});
+
+test("the switcher finds open tabs by title or text, in strip order, from unsaved text too", () => {
+  const { workspace, type } = setup(["alpha", "# Beta\nholds the needle", "gamma"]);
+  type(" with a fresh needle");
+
+  expect(workspace.findOpen("")).toEqual([
+    { id: "b0", title: "alpha with a fresh needle" },
+    { id: "b1", title: "Beta" },
+    { id: "b2", title: "gamma" },
+  ]);
+  expect(workspace.findOpen("NEEDLE")).toEqual([
+    { id: "b0", title: "alpha with a fresh needle" },
+    { id: "b1", title: "Beta", excerpt: "holds the needle" },
+  ]);
+});
+
+test("the switcher lists closed tabs by title, most recently closed first", async () => {
+  const { workspace } = setup(["alpha", "## Beta\nmore", "gamma"]);
+  await workspace.closeTab("b1");
+  await workspace.closeTab("b2");
+
+  expect(await workspace.findClosed("")).toEqual([
+    { id: "b2", title: "gamma", closedAt: 1000 },
+    { id: "b1", title: "Beta", closedAt: 999 },
+  ]);
+  expect(await workspace.findClosed("more")).toEqual([
+    { id: "b1", title: "Beta", closedAt: 1000, excerpt: "## Beta\nmore" },
+  ]);
+});
+
+test("a closed tab picked by id comes back as the last tab, in front", async () => {
+  const { workspace, titles, text } = setup(["alpha", "beta", "gamma"]);
+  await workspace.closeTab("b0");
+  await workspace.closeTab("b1");
+
+  await workspace.reopenTab("b0");
+
+  expect(titles()).toEqual(["gamma", "alpha"]);
+  expect(workspace.getTabs().activeId).toBe("b0");
+  expect(text()).toBe("alpha");
 });

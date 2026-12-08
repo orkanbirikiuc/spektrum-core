@@ -29,7 +29,8 @@ pub fn run() {
             store::set_active,
             store::create_buffer,
             store::close_buffer,
-            store::reopen_buffer
+            store::reopen_buffer,
+            store::closed_buffers
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

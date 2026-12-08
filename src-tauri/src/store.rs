@@ -66,6 +66,19 @@ pub struct Session {
     pub active: Option<String>,
 }
 
+// A closed buffer as a list shows it: the start of its text, and when a search
+// found it, the line that matched.
+#[derive(Debug, Serialize)]
+pub struct Closed {
+    pub id: String,
+    pub head: String,
+    pub excerpt: Option<String>,
+    pub closed_at: i64,
+}
+
+const HEAD_CHARS: usize = 400;
+const EXCERPT_CHARS: usize = 160;
+
 pub struct Store {
     connection: Mutex<Connection>,
 }
@@ -160,23 +173,41 @@ impl Store {
         Ok(replacement)
     }
 
-    // Brings back the most recently closed buffer, where it was.
-    pub fn reopen_buffer(&self) -> Result<Option<Buffer>> {
+    // Brings back a closed buffer: the most recently closed one where it was,
+    // or the one named, as the last tab.
+    pub fn reopen_buffer(&self, id: Option<&str>) -> Result<Option<Buffer>> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
-        let closed = transaction
-            .query_row(
-                "SELECT id, content, position, view FROM buffers WHERE deleted_at IS NOT NULL
-                 ORDER BY deleted_at DESC LIMIT 1",
-                [],
-                read_buffer,
-            )
-            .optional()?;
+        let closed = match id {
+            None => transaction
+                .query_row(
+                    "SELECT id, content, position, view FROM buffers
+                     WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1",
+                    [],
+                    read_buffer,
+                )
+                .optional()?,
+            Some(id) => Some(
+                transaction
+                    .query_row(
+                        "SELECT id, content, position, view FROM buffers
+                         WHERE id = ?1 AND deleted_at IS NOT NULL",
+                        [id],
+                        read_buffer,
+                    )
+                    .optional()?
+                    .ok_or_else(|| Error::NoSuchBuffer(id.to_owned()))?,
+            ),
+        };
         let Some(mut buffer) = closed else {
             return Ok(None);
         };
 
-        buffer.position = buffer.position.min(open_count(&transaction)?);
+        let open = open_count(&transaction)?;
+        buffer.position = match id {
+            None => buffer.position.min(open),
+            Some(_) => open,
+        };
         transaction.execute(
             "UPDATE buffers SET position = position + 1
              WHERE deleted_at IS NULL AND position >= ?1",
@@ -190,6 +221,39 @@ impl Store {
         )?;
         transaction.commit()?;
         Ok(Some(buffer))
+    }
+
+    // The closed buffers, most recently closed first. With a query, only those
+    // whose text holds it, whatever the case.
+    pub fn closed_buffers(&self, query: &str, limit: usize) -> Result<Vec<Closed>> {
+        let needle = fold(query.trim());
+        let connection = self.connection();
+        let mut statement = connection.prepare(
+            "SELECT id, content, deleted_at FROM buffers WHERE deleted_at IS NOT NULL
+             ORDER BY deleted_at DESC",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut found = Vec::new();
+        while found.len() < limit
+            && let Some(row) = rows.next()?
+        {
+            let content: String = row.get(1)?;
+            let excerpt = if needle.is_empty() {
+                None
+            } else {
+                match excerpt(&content, &needle) {
+                    Some(line) => Some(line),
+                    None => continue,
+                }
+            };
+            found.push(Closed {
+                id: row.get(0)?,
+                head: content.chars().take(HEAD_CHARS).collect(),
+                excerpt,
+                closed_at: row.get(2)?,
+            });
+        }
+        Ok(found)
     }
 
     pub fn save_buffer(&self, id: &str, content: &str) -> Result<()> {
@@ -242,6 +306,37 @@ impl Store {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+// Text as search compares it: without case, and with the dotted and dotless
+// i of Turkish taken as one letter. src/tabSearch.ts folds the same way.
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|&letter| letter != '\u{307}')
+        .map(|letter| if letter == 'ı' { 'i' } else { letter })
+        .collect()
+}
+
+// The first line that holds `needle`, cut to fit a row with the match in it.
+fn excerpt(content: &str, needle: &str) -> Option<String> {
+    content.lines().find_map(|line| {
+        let line = line.trim();
+        let folded = fold(line);
+        let at = folded[..folded.find(needle)?].chars().count();
+        if line.chars().count() <= EXCERPT_CHARS {
+            return Some(line.to_owned());
+        }
+        let start = at.saturating_sub(EXCERPT_CHARS / 4);
+        let mut cut: String = line.chars().skip(start).take(EXCERPT_CHARS).collect();
+        if start > 0 {
+            cut.insert(0, '…');
+        }
+        if start + EXCERPT_CHARS < line.chars().count() {
+            cut.push('…');
+        }
+        Some(cut)
+    })
 }
 
 fn read_buffer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Buffer> {
@@ -359,8 +454,17 @@ pub fn close_buffer(store: State<'_, Store>, id: String) -> Reply<Option<Buffer>
 }
 
 #[tauri::command(async)]
-pub fn reopen_buffer(store: State<'_, Store>) -> Reply<Option<Buffer>> {
-    store.reopen_buffer().map_err(|error| error.to_string())
+pub fn reopen_buffer(store: State<'_, Store>, id: Option<String>) -> Reply<Option<Buffer>> {
+    store
+        .reopen_buffer(id.as_deref())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn closed_buffers(store: State<'_, Store>, query: String) -> Reply<Vec<Closed>> {
+    store
+        .closed_buffers(&query, 50)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -450,16 +554,16 @@ mod tests {
         store.close_buffer(&a).unwrap();
         store.close_buffer(&b).unwrap();
 
-        let reopened = store.reopen_buffer().unwrap().unwrap();
+        let reopened = store.reopen_buffer(None).unwrap().unwrap();
         assert_eq!((reopened.id, reopened.position), (b, 0));
         assert_eq!(open(&store), [("b".into(), 0), ("c".into(), 1)]);
 
-        store.reopen_buffer().unwrap().unwrap();
+        store.reopen_buffer(None).unwrap().unwrap();
         assert_eq!(
             open(&store),
             [("a".into(), 0), ("b".into(), 1), ("c".into(), 2)]
         );
-        assert!(store.reopen_buffer().unwrap().is_none());
+        assert!(store.reopen_buffer(None).unwrap().is_none());
     }
 
     #[test]
@@ -470,7 +574,7 @@ mod tests {
         store.close_buffer(&a).unwrap();
 
         // "c" was closed at position 2, and only "b" is open now.
-        let reopened = store.reopen_buffer().unwrap().unwrap();
+        let reopened = store.reopen_buffer(None).unwrap().unwrap();
 
         assert_eq!((reopened.content.as_str(), reopened.position), ("c", 1));
         assert_eq!(open(&store), [("b".into(), 0), ("c".into(), 1)]);
@@ -483,7 +587,7 @@ mod tests {
 
         store.close_buffer(&blank).unwrap();
 
-        assert!(store.reopen_buffer().unwrap().is_none());
+        assert!(store.reopen_buffer(None).unwrap().is_none());
         assert_eq!(open(&store).len(), 3);
     }
 
@@ -497,7 +601,7 @@ mod tests {
 
         assert_ne!(replacement.id, only);
         assert_eq!(open(&store), [(String::new(), 0)]);
-        assert_eq!(store.reopen_buffer().unwrap().unwrap().id, only);
+        assert_eq!(store.reopen_buffer(None).unwrap().unwrap().id, only);
     }
 
     #[test]
@@ -605,7 +709,10 @@ mod tests {
         assert_eq!(open(&store), [("first".into(), 0), ("second".into(), 1)]);
         assert!(session.buffers.iter().all(|buffer| buffer.view.is_none()));
         assert!(session.active.is_none());
-        assert_eq!(store.reopen_buffer().unwrap().unwrap().content, "closed");
+        assert_eq!(
+            store.reopen_buffer(None).unwrap().unwrap().content,
+            "closed"
+        );
     }
 
     #[test]
@@ -622,7 +729,7 @@ mod tests {
         assert_eq!(row(&store, &b).1, revision);
 
         store.close_buffer(&b).unwrap();
-        let reopened = store.reopen_buffer().unwrap().unwrap();
+        let reopened = store.reopen_buffer(None).unwrap().unwrap();
         assert_eq!(reopened.view.as_deref(), Some("cursor at 4"));
         assert_eq!(store.session().unwrap().buffers[0].id, a);
     }
@@ -668,7 +775,7 @@ mod tests {
 
         assert_eq!(tabs, [(kept.as_str(), 0), (front.as_str(), 1)]);
         assert_eq!(session.active.as_deref(), Some(front.as_str()));
-        assert_eq!(store.reopen_buffer().unwrap().unwrap().content, "last");
+        assert_eq!(store.reopen_buffer(None).unwrap().unwrap().content, "last");
     }
 
     #[test]
@@ -707,5 +814,89 @@ mod tests {
         let result = Store::with(connection);
 
         assert!(matches!(result, Err(Error::NewerSchema { .. })));
+    }
+
+    fn closed(store: &Store, query: &str) -> Vec<String> {
+        store
+            .closed_buffers(query, 50)
+            .unwrap()
+            .into_iter()
+            .map(|buffer| buffer.head)
+            .collect()
+    }
+
+    #[test]
+    fn closed_buffers_come_most_recently_closed_first_and_stop_at_the_limit() {
+        let (store, [a, b, c]) = three_tabs();
+        tab(&store, "stays open");
+        for id in [&b, &a, &c] {
+            store.close_buffer(id).unwrap();
+        }
+
+        assert_eq!(closed(&store, ""), ["c", "a", "b"]);
+        assert_eq!(closed(&store, "  "), ["c", "a", "b"]);
+        assert_eq!(store.closed_buffers("", 2).unwrap().len(), 2);
+        assert!(closed(&store, "stays").is_empty());
+    }
+
+    #[test]
+    fn a_query_finds_closed_text_whatever_the_case_and_returns_the_line() {
+        let store = memory();
+        let keep = tab(&store, "keep");
+        let notes = tab(
+            &store,
+            "# Notes\n\n  Deploy to STAGING on Friday  \nlast line",
+        );
+        let city = tab(&store, "İstanbul ve ISPARTA");
+        store.close_buffer(&notes).unwrap();
+        store.close_buffer(&city).unwrap();
+
+        let found = store.closed_buffers("staging", 50).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, notes);
+        assert!(found[0].head.starts_with("# Notes"));
+        assert_eq!(
+            found[0].excerpt.as_deref(),
+            Some("Deploy to STAGING on Friday")
+        );
+
+        assert_eq!(closed(&store, "istanbul"), ["İstanbul ve ISPARTA"]);
+        assert_eq!(closed(&store, "ısparta"), ["İstanbul ve ISPARTA"]);
+        assert!(closed(&store, "keep").is_empty());
+        assert!(
+            store
+                .open_buffers()
+                .unwrap()
+                .iter()
+                .any(|buffer| buffer.id == keep)
+        );
+    }
+
+    #[test]
+    fn a_long_line_is_cut_around_the_match() {
+        let line = format!("{}needle{}", "a".repeat(300), "b".repeat(300));
+        let cut = excerpt(&line, "needle").unwrap();
+
+        assert!(cut.contains("needle"));
+        assert!(cut.starts_with('…') && cut.ends_with('…'));
+        assert_eq!(cut.chars().count(), EXCERPT_CHARS + 2);
+        assert_eq!(excerpt("no match here", "needle"), None);
+    }
+
+    #[test]
+    fn a_closed_buffer_named_by_id_reopens_as_the_last_tab() {
+        let (store, [a, b, c]) = three_tabs();
+        store.close_buffer(&a).unwrap();
+        store.close_buffer(&c).unwrap();
+
+        let reopened = store.reopen_buffer(Some(&a)).unwrap().unwrap();
+
+        assert_eq!((reopened.id.as_str(), reopened.position), (a.as_str(), 1));
+        assert_eq!(open(&store), [("b".to_owned(), 0), ("a".to_owned(), 1)]);
+        assert_eq!(closed(&store, ""), ["c"]);
+        assert!(matches!(
+            store.reopen_buffer(Some(&b)),
+            Err(Error::NoSuchBuffer(_))
+        ));
     }
 }
