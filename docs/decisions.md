@@ -45,12 +45,12 @@ Why: editing state lives in CodeMirror, and routing it through Rust puts a hop o
 Rejected: making every user action a named core command, and a command framework or palette, until something needs one.
 
 ### SQLite owned by the core, saving every change
-Why: atomic writes, full-text search when it is needed, and soft deletes that let a closed tab keep its text. Records carry a stable ID, timestamps and a revision counter, and the schema changes only through migrations.
+Why: atomic writes, full-text search when it is needed, and soft deletes that let a closed tab keep its text. Records carry a stable ID, timestamps and a revision counter, and the schema changes only through migrations. Nothing waits for exit to be saved: a tray app ends by shutdown, update or crash more often than by Quit. What belongs to one installation, such as the tab in front and the window frame, is kept in `local_state`, apart from content, so that it is never taken for content when sync is designed.
 Rejected: designing sync metadata now. The sync algorithm is open and decides what metadata is needed, so sync will bring its own migration. Do not treat the schema as sync-ready.
 
 ### The window stays until dismissed, on top, where it was shown
 Why: the owner rereads and reformats text beside other apps, so a click elsewhere must not bury it. They found it odd when it followed them across desktops. It moves only when the shortcut brings it to the display and desktop in use. Revisit staying open after a week of daily use.
-Rejected: hiding when focus leaves, as Spotlight does. Joining all Spaces.
+Rejected: hiding when focus leaves, as Spotlight does. Joining all Spaces. tauri-plugin-window-state for keeping the window's size and place across launches: the saved frame and the move to the display in use have to be decided together, and the plugin is untried on a hidden non-activating panel.
 
 ### The summon shortcut defaults to Alt+Shift+Space on both systems
 Why: one chord on the same physical keys serves both machines. Alt+Space is held by launchers and assistant apps on Windows and failed to register there.
@@ -72,4 +72,8 @@ Rejected: logging each copy as searchable history and a later training corpus.
 Why: sessions run on the Mac, cross-compiling Tauri to Windows from macOS is not dependable, and the owner's Windows Claude Code runs in WSL2. If Windows window work needs faster iteration than a CI round trip, the owner can install Claude Code natively on the Windows PC.
 Rejected: setting up a native Windows session before knowing it is needed.
 
-Last curated: 2026-12-03
+### Windows builds stay unsigned for now
+Why: every way to sign them is closed to the project or buys nothing yet. Revisit at the open-source release.
+Rejected: a bought certificate (none gives SmartScreen reputation at once). Microsoft's signing service (takes individuals only in the United States and Canada). The open-source routes (need a public project).
+
+Last curated: 2026-12-08

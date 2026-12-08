@@ -6,6 +6,7 @@ A fast, minimal scratchpad for macOS and Windows that shows and hides with a glo
 - Decisions: docs/decisions.md
 - Plan: docs/plan.md
 - State: docs/state/
+- Reference: docs/signing.md (the signing secrets, the certificate and the updater key: where each is kept; read before touching signing, releases or the updater)
 
 These docs are kept with harvest. A session begun with /harvest:start works on a scope. Any other session reads them and leaves them unchanged.
 
@@ -17,8 +18,9 @@ These docs are kept with harvest. A session begun with /harvest:start works on a
 ## Working here
 - Sessions run on the owner's Mac. The Windows app cannot be built or run here, nor in the owner's WSL2. GitHub Actions builds it and the owner tests it on the Windows PC.
 - Run the app with `npm run app:dev`, never plain `tauri dev`, which would open the owner's real data. The dev build has its own identifier and data folder.
+- A running dev build is on the owner's screen and takes the keyboard like the real one, and the owner may be typing in it. An edit under `src-tauri/` rebuilds and restarts it and an edit under `src/` reloads its page, so before either, or before restarting it, make sure the owner is not in it.
 - The owner's day-to-day copy is `target/install/spektrum.app`. Build a new one with `CARGO_TARGET_DIR="$PWD/target/install-build" npx tauri build` and copy it over only when no copy is running. `cargo clean` would delete it.
-- Sessions cannot see the window or press keys on the Mac: they have no screen-recording or accessibility permission. Only the owner can judge how the app feels. Ask them to run the bar; do not assume it holds.
+- Sessions cannot see the window or press keys on the Mac: they have no screen-recording or accessibility permission. They can read the dev build's database in `~/Library/Application Support/sh.spektrum.desktop.dev/`, and window frames through `CGWindowListCopyWindowInfo`, which needs no permission for bounds. Only the owner can judge how the app feels. Ask them to run the bar; do not assume it holds.
 - Work is saved as small commits straight to `main`, pushed to `origin`.
 
 Set up with harvest 0.1.0.

@@ -85,16 +85,3 @@ Not reported on in detail, so unknown rather than confirmed: showing over a full
 - A push did not start CI once (0c35b4c, 2026-12-02) and the run was started by hand with `gh workflow run CI --ref main`. Cause not established. The push before it was a docs-only force-push from another machine.
 
 ## Candidates
-For the decisions file:
-- View state is the UI's, stored opaquely by the core. Why: the core owns persistence but not editing, so cursor and scroll are a text column it never reads, and the UI can change the shape without a migration. A view it cannot read is no view. Rejected: typed columns for selection and scroll.
-- State of one installation lives apart from content, in `local_state`: the tab in front and the window frame. Why: it must never be mistaken for content when sync is designed. Per-buffer view state sits on the buffer row for the same lifetime as the text.
-- Everything the owner can change is saved when it changes, never at exit. Why: a tray app ends by shutdown, update or crash more often than by Quit. Text and views within 250 ms, the window frame within half a second.
-- Blank tabs do not survive a launch, except the one in front. Why: the owner agreed blank tabs should not pile up (2026-12-03). The exception is this scope's, and the owner agreed to it on 2026-12-03: if the blank tab in front vanished, the next paste would land in whichever tab took its place.
-- Windows builds stay unsigned for now. Why: no certificate gives immediate SmartScreen reputation, Microsoft's signing service takes individuals only in the United States and Canada, and the open-source routes need a public project. Decided with the owner on 2026-12-03. Revisit at the open-source release.
-- Own code for the window frame. Rejected: tauri-plugin-window-state, because the summon rule (move to the display under the pointer) has to decide together with the saved frame, and its behaviour on a hidden non-activating panel is unknown.
-- Development stays on the owner's Mac. Why: the owner weighed Claude Code cloud sessions on 2026-12-08 and chose to stay. A cloud session can neither build nor run the app, so it would fit only once signed releases and the updater deliver every build to both machines.
-
-For the loader, under Working here:
-- The dev build shows on the owner's screen and takes the keyboard like the real one, and the owner may be using it. Before restarting it or editing under `src/` or `src-tauri/` while it runs, check that it is idle: a change in `src-tauri/` rebuilds and restarts it, and a change in `src/` reloads its page.
-- A session can read the dev build's state without seeing the window: the database in `~/Library/Application Support/sh.spektrum.desktop.dev/`, and window frames through `CGWindowListCopyWindowInfo`, which needs no permission for bounds.
-- The signing secrets live in GitHub Actions and were set by the owner. A session never asks for their values. After any of them changes, `gh workflow run check-signing.yml` proves them in a few minutes.
