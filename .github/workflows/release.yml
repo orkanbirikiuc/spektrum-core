@@ -92,10 +92,10 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/spektrum.app"
           xcrun stapler validate "$RUNNER_TEMP/unpacked/spektrum.app"
 
-          mkdir dist
-          cp "$dmg" dist/
-          cp "$bundle/macos/spektrum.app.tar.gz" "dist/spektrum_${VERSION}_aarch64.app.tar.gz"
-          cp "$bundle/macos/spektrum.app.tar.gz.sig" "dist/spektrum_${VERSION}_aarch64.app.tar.gz.sig"
+          mkdir out
+          cp "$dmg" out/
+          cp "$bundle/macos/spektrum.app.tar.gz" "out/spektrum_${VERSION}_aarch64.app.tar.gz"
+          cp "$bundle/macos/spektrum.app.tar.gz.sig" "out/spektrum_${VERSION}_aarch64.app.tar.gz.sig"
           rm "$APPLE_API_KEY_PATH"
 
       - name: Bundle and sign (Windows)
@@ -106,14 +106,14 @@ jobs:
         run: |
           set -euo pipefail
           npx tauri bundle --config src-tauri/tauri.release.conf.json
-          mkdir dist
-          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe" dist/
-          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe.sig" dist/
+          mkdir out
+          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe" out/
+          cp "target/release/bundle/nsis/spektrum_${VERSION}_x64-setup.exe.sig" out/
 
       - uses: actions/upload-artifact@v7
         with:
           name: spektrum-${{ runner.os }}
-          path: dist/
+          path: out/
           if-no-files-found: error
 
   publish:
@@ -129,7 +129,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          path: dist
+          path: out
           merge-multiple: true
       - name: Publish the release
         env:
@@ -140,8 +140,8 @@ jobs:
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
           scripts/update-manifest "$version" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" dist > dist/latest.json
-          jq -e '.platforms | has("darwin-aarch64") and has("windows-x86_64")' dist/latest.json > /dev/null
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" out > out/latest.json
+          jq -e '.platforms | has("darwin-aarch64") and has("windows-x86_64")' out/latest.json > /dev/null
 
           # Installed copies look at the latest published release, so it is published
           # only once every file is in place.
@@ -149,5 +149,5 @@ jobs:
             gh release delete "$tag" --yes
           fi
           gh release create "$tag" --draft --verify-tag --title "spektrum $version" --generate-notes \
-            dist/*.dmg dist/*.app.tar.gz dist/*-setup.exe dist/latest.json
+            out/*.dmg out/*.app.tar.gz out/*-setup.exe out/latest.json
           gh release edit "$tag" --draft=false
