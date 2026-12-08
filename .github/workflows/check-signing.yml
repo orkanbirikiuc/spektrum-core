@@ -1,14 +1,16 @@
 name: Check signing
 
 # Proves the signing secrets work without building the app: signs and
-# notarises a one-line program, and signs a file with the updater key.
-# Run it by hand after a secret changes. It prints results, never values.
+# notarises a one-line program, asks the notary whether it knows the API key,
+# and signs a file with the updater key. Each is its own job, so one failure
+# does not hide the others. Run it by hand after a secret changes. It prints
+# results, never values.
 on: workflow_dispatch
 
 permissions: {}
 
 jobs:
-  check:
+  certificate:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -57,6 +59,31 @@ jobs:
           echo "notary status: $status"
           [ "$status" = "Accepted" ]
 
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/check.keychain-db" || true
+
+  notary-key:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the notary for the account's history
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          echo "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+          xcrun notarytool history \
+            --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --output-format json > /dev/null
+          echo "the notary accepts the API key"
+
+  updater-key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
       - name: Sign with the updater key
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -80,7 +107,3 @@ jobs:
                 else "the updater key is NOT the pair of the public key")
           sys.exit(0 if same else 1)
           PY
-
-      - name: Remove the keychain
-        if: always()
-        run: security delete-keychain "$RUNNER_TEMP/check.keychain-db" || true
