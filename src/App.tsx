@@ -7,6 +7,7 @@ import { Keep } from "./Keep";
 import { Library } from "./Library";
 import { Settings } from "./Settings";
 import { Switcher } from "./Switcher";
+import type { SyncApi } from "./SyncSettings";
 import { TabStrip } from "./TabStrip";
 import { type KeepAsk, Workspace } from "./workspace";
 
@@ -15,6 +16,15 @@ type Overlay =
   | { kind: "switcher" | "settings" | "library" }
   // Keeping waits for a name or a choice.
   | { kind: "keep"; ask: KeepAsk };
+
+const SYNC: SyncApi = {
+  status: core.syncStatus,
+  connect: core.syncConnect,
+  disconnect: core.syncDisconnect,
+  now: core.syncNow,
+  goOn: core.syncContinue,
+  onChanged: core.onSyncChanged,
+};
 
 // How long a word on what was just done stays in the title bar.
 const NOTICE_MS = 4000;
@@ -81,6 +91,18 @@ export function App() {
 
   useEffect(() => core.onSettingsRequested(() => setOverlay({ kind: "settings" })), []);
 
+  // Sync changed the library under the tabs that are working copies.
+  useEffect(() => {
+    if (!workspace) return;
+    return core.onLibraryChanged(() => void workspace.refreshItems());
+  }, [workspace]);
+
+  // The window coming up is a moment to sync, if no round ran lately.
+  useEffect(() => {
+    window.addEventListener("focus", core.syncShown);
+    return () => window.removeEventListener("focus", core.syncShown);
+  }, []);
+
   // The keyboard goes back to the editor, wherever the overlay leaves it.
   const closeOverlay = useCallback(() => {
     setOverlay(undefined);
@@ -126,6 +148,7 @@ export function App() {
           change={core.setSummonShortcut}
           appearance={appearance}
           onAppearance={changeAppearance}
+          sync={SYNC}
           onClose={closeOverlay}
         />
       )}

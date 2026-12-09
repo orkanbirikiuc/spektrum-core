@@ -730,3 +730,31 @@ test("the switcher finds a working copy by its item's name", () => {
 
   expect(workspace.findOpen("name of")).toEqual([{ id: "b1", title: "Name of i1" }]);
 });
+
+test("when sync changes the library, working copies learn of it and a removed text frees its tab", async () => {
+  const [first, second] = [kept("i1", "first text"), kept("i2", "# Second\nmore")];
+  const { workspace, core, titles, copies, text } = setup(
+    ["first text", "# Second\nmore", "plain"],
+    {
+      items: [first, second],
+      links: { b0: { item: first, revision: 1 }, b1: { item: second, revision: 1 } },
+    },
+  );
+  // Another device rewrote and renamed the first text, and removed the second.
+  Object.assign(core.items.get("i1") ?? {}, {
+    name: "Renamed elsewhere",
+    content: "rewritten elsewhere",
+    revision: 2,
+  });
+  core.items.delete("i2");
+
+  await workspace.refreshItems();
+
+  expect(titles()).toEqual(["Renamed elsewhere", "Second", "plain"]);
+  expect(copies()).toEqual(["behind", undefined, undefined]);
+  expect(text()).toBe("first text");
+
+  workspace.takeKept();
+  expect(text()).toBe("rewritten elsewhere");
+  expect(copies()).toEqual(["kept", undefined, undefined]);
+});

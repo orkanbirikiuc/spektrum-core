@@ -151,6 +151,73 @@ export function itemGroups(): Promise<string[]> {
   return invoke("item_groups");
 }
 
+// Why sync stands still until the owner acts.
+export type Stopped =
+  | { why: "unauthorized" | "too_old" | "other_server" }
+  // The server was restored from a backup and began this epoch.
+  | { why: "restored"; epoch: number };
+
+export type SyncStatus = {
+  // The server's address, when the library is connected to one.
+  url: string | null;
+  // What the server calls this device.
+  device: string | null;
+  // When a round with the server last ended well.
+  last: number | null;
+  // What kept the last round from ending well, if it is worth trying again.
+  error: string | null;
+  stopped: Stopped | null;
+  // Texts set aside unread until this copy is updated, and texts the server refused.
+  held: number;
+  refused: number;
+};
+
+// "different" says the address is another server than the library last
+// synced with, and that nothing was done.
+export type Connected = { result: "connected"; status: SyncStatus } | { result: "different" };
+
+export function syncStatus(): Promise<SyncStatus> {
+  return invoke("sync_status");
+}
+
+// Rejects with the reason when the server cannot be reached or refuses the token.
+export function syncConnect(url: string, token: string, merge: boolean): Promise<Connected> {
+  return invoke("sync_connect", { url, token, merge });
+}
+
+export function syncDisconnect(): Promise<SyncStatus> {
+  return invoke("sync_disconnect");
+}
+
+export function syncNow(): Promise<void> {
+  return invoke("sync_now");
+}
+
+// Goes on with a server that was restored from a backup.
+export function syncContinue(): Promise<SyncStatus> {
+  return invoke("sync_continue");
+}
+
+// The window came up. The core decides whether a round is due.
+export function syncShown(): void {
+  void invoke("sync_shown");
+}
+
+function on(event: string, handler: () => void): () => void {
+  const stop = listen(event, handler);
+  return () => void stop.then((unlisten) => unlisten());
+}
+
+// Sync changed the library. Returns the way to stop listening.
+export function onLibraryChanged(handler: () => void): () => void {
+  return on("library-changed", handler);
+}
+
+// A round with the server ended, well or not.
+export function onSyncChanged(handler: () => void): () => void {
+  return on("sync-changed", handler);
+}
+
 // The chord that shows and hides the window, and whether the system gave it to us.
 export type Summon = { chord: string; registered: boolean };
 
@@ -165,8 +232,7 @@ export function setSummonShortcut(chord: string): Promise<Summon> {
 
 // The tray menu asked for the settings. Returns the way to stop listening.
 export function onSettingsRequested(handler: () => void): () => void {
-  const stop = listen("settings", handler);
-  return () => void stop.then((unlisten) => unlisten());
+  return on("settings", handler);
 }
 
 // Lets the core time the show path. It ignores this unless SPEKTRUM_MEASURE is set.

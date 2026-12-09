@@ -4,6 +4,25 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Appearance } from "./appearance";
 import type { Summon } from "./core";
 import { Settings } from "./Settings";
+import type { SyncApi } from "./SyncSettings";
+
+const UNCONNECTED = {
+  url: null,
+  device: null,
+  last: null,
+  error: null,
+  stopped: null,
+  held: 0,
+  refused: 0,
+};
+const SYNC: SyncApi = {
+  status: async () => UNCONNECTED,
+  connect: async () => ({ result: "connected", status: UNCONNECTED }),
+  disconnect: async () => UNCONNECTED,
+  now: async () => {},
+  goOn: async () => UNCONNECTED,
+  onChanged: () => () => {},
+};
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +58,7 @@ async function open(
         change={onChange}
         appearance={appearance}
         onAppearance={onAppearance}
+        sync={SYNC}
         onClose={onClose}
       />,
     );
@@ -49,7 +69,7 @@ async function open(
     });
   const chord = () => host.querySelector(".chord")?.textContent;
   const problem = () => host.querySelector(".settings-problem")?.textContent;
-  const button = () => host.querySelector("button") as HTMLButtonElement;
+  const button = () => host.querySelector(".text-button") as HTMLButtonElement;
   const click = (label: string) =>
     act(async () => {
       const buttons = [...host.querySelectorAll("button")];
@@ -178,4 +198,17 @@ test("keys typed into the font field stay there, and keys from elsewhere go nowh
   expect(stray.defaultPrevented).toBe(true);
   expect(chord()).toBe("Alt+Shift+Space");
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test("the sync section opens beside the general one, and Enter there records no chord", async () => {
+  const { host, press, click, chord } = await open();
+
+  await click("Sync");
+  expect(host.querySelector("h2")?.textContent).toBe("Sync");
+  expect(host.querySelector(".chord")).toBeNull();
+  expect(host.querySelectorAll("input")).toHaveLength(2);
+  await press({ key: "Enter" });
+
+  await click("General");
+  expect(chord()).toBe("Alt+Shift+Space");
 });

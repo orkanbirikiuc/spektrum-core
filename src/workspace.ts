@@ -350,17 +350,24 @@ export class Workspace {
     });
   }
 
+  // Sync changed the library. Every kept text a tab is a working copy of is
+  // read again, and a copy whose text left the library becomes a plain tab.
+  refreshItems(): Promise<void> {
+    return this.run("Could not read the library", async () => {
+      for (const id of [...this.items.keys()]) {
+        const item = await this.backend.item(id);
+        if (item) this.learn(item);
+        else this.forget(id);
+      }
+      this.publish();
+    });
+  }
+
   // Takes a kept text out of the library. Its working copies stay, as ordinary tabs.
   removeItem(id: string): Promise<void> {
     return this.run("Not removed", async () => {
       await this.backend.removeItem(id);
-      this.items.delete(id);
-      for (const tab of this.tabs) {
-        if (tab.link?.itemId === id) {
-          tab.link = undefined;
-          tab.copy = undefined;
-        }
-      }
+      this.forget(id);
       this.publish();
       this.hooks.onNotice("Removed from the library. The text stays in this tab.");
     });
@@ -454,6 +461,17 @@ export class Workspace {
 
   private used(id: string): void {
     this.backend.itemUsed(id).catch((error) => console.error("use not recorded", error));
+  }
+
+  // A kept text is no longer in the library: its working copies are plain tabs.
+  private forget(id: string): void {
+    this.items.delete(id);
+    for (const tab of this.tabs) {
+      if (tab.link?.itemId === id) {
+        tab.link = undefined;
+        tab.copy = undefined;
+      }
+    }
   }
 
   // Takes in a kept text as the library now holds it, and works out again how

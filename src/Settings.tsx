@@ -2,22 +2,39 @@ import { useEffect, useRef, useState } from "react";
 import { type Appearance, cleanFontName, DEFAULT, FONTS, resized, SIZES } from "./appearance";
 import { chordFrom, showChord } from "./chord";
 import type { Summon } from "./core";
+import { type SyncApi, SyncSettings } from "./SyncSettings";
 import { useDismiss } from "./useDismiss";
 
 const MAC = navigator.userAgent.includes("Mac");
 const FONT_NAMES: Record<string, string> = { mono: "Mono", sans: "Sans", serif: "Serif" };
+
+const SECTIONS = { general: "General", sync: "Sync" } as const;
+export type Section = keyof typeof SECTIONS;
 
 type Props = {
   read: () => Promise<Summon>;
   change: (chord: string) => Promise<Summon>;
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
+  sync: SyncApi;
+  // The section to open with.
+  section?: Section;
   onClose: () => void;
 };
 
-// The settings there are: the chord that shows and hides the window, and how
-// the text looks. A change takes effect as it is made.
-export function Settings({ read, change, appearance, onAppearance, onClose }: Props) {
+// The settings there are, in sections: the chord that shows and hides the
+// window and how the text looks, and the library's sync. A change takes
+// effect as it is made.
+export function Settings({
+  read,
+  change,
+  appearance,
+  onAppearance,
+  sync,
+  section: first = "general",
+  onClose,
+}: Props) {
+  const [section, setSection] = useState<Section>(first);
   const [summon, setSummon] = useState<Summon>();
   const [recording, setRecording] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -39,7 +56,7 @@ export function Settings({ read, change, appearance, onAppearance, onClose }: Pr
       if (!recording) {
         if (event.key === "Escape") onClose();
         else if (inField) return;
-        else if (plain && event.key === "Enter") setRecording(true);
+        else if (plain && event.key === "Enter" && section === "general") setRecording(true);
       } else if (plain && event.key === "Escape") {
         setRecording(false);
       } else {
@@ -60,7 +77,7 @@ export function Settings({ read, change, appearance, onAppearance, onClose }: Pr
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [recording, change, onClose]);
+  }, [recording, change, onClose, section]);
 
   const taken = summon && !summon.registered && !problem;
   const named = (FONTS as readonly string[]).includes(appearance.font) ? "" : appearance.font;
@@ -74,8 +91,34 @@ export function Settings({ read, change, appearance, onAppearance, onClose }: Pr
         aria-label="Settings"
         tabIndex={-1}
       >
-        <h2 className="settings-heading">Settings</h2>
+        <nav className="settings-nav" aria-label="Sections">
+          {(Object.keys(SECTIONS) as Section[]).map((each) => (
+            <button
+              key={each}
+              type="button"
+              tabIndex={-1}
+              className="settings-tab"
+              aria-pressed={section === each}
+              onClick={() => {
+                setRecording(false);
+                setSection(each);
+              }}
+            >
+              {SECTIONS[each]}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-pane">
+          <h2 className="settings-heading">{SECTIONS[section]}</h2>
+          {section === "sync" ? <SyncSettings sync={sync} /> : general()}
+        </div>
+      </div>
+    </div>
+  );
 
+  function general() {
+    return (
+      <>
         <div className="settings-row">
           <span className="settings-label">Show and hide spektrum</span>
           <kbd className="chord" data-recording={recording || undefined}>
@@ -152,7 +195,7 @@ export function Settings({ read, change, appearance, onAppearance, onClose }: Pr
             +
           </button>
         </div>
-      </div>
-    </div>
-  );
+      </>
+    );
+  }
 }

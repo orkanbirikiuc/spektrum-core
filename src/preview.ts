@@ -8,6 +8,8 @@
 //   ?show=find          find, switcher, settings, library or keep, opened once the page is up
 //   ?q=deploy           typed into the find field, the switcher or the library
 //   ?copy=edited        the first tab is a working copy of a kept text: kept, edited or behind
+//   ?show=sync          the settings at their sync section
+//   ?sync=tied          how sync stands there: apart, tied, failing or restored
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 const params = new URLSearchParams(location.search);
@@ -122,6 +124,19 @@ mockIPC(
       }
       case "item":
         return ITEMS.find((item) => item.id === args.id) ?? null;
+      case "sync_status": {
+        const sync = params.get("sync") ?? "apart";
+        const tied = sync !== "apart";
+        return {
+          url: tied ? "https://sync.example.net/" : null,
+          device: tied ? "Mac" : null,
+          last: tied ? Date.now() - 2 * 60_000 : null,
+          error: sync === "failing" ? "the server could not be reached" : null,
+          stopped: sync === "restored" ? { why: "restored", epoch: 2 } : null,
+          held: sync === "failing" ? 1 : 0,
+          refused: 0,
+        };
+      }
       case "item_groups":
         return ["Blocks", "Templates"];
       case "describe_item": {
@@ -192,6 +207,13 @@ setTimeout(() => {
       break;
     case "settings":
       press(",", "Comma");
+      break;
+    case "sync":
+      press(",", "Comma");
+      setTimeout(() => {
+        const tabs = document.querySelectorAll<HTMLButtonElement>(".settings-tab");
+        tabs[1]?.click();
+      }, 100);
       break;
     case "library":
       press("k", "KeyK");
