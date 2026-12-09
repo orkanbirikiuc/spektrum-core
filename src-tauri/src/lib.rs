@@ -3,6 +3,7 @@ mod library;
 mod measure;
 mod shortcut;
 mod store;
+mod sync;
 mod tray;
 mod update;
 mod window;
@@ -43,6 +44,12 @@ pub fn run() {
             library::rebase_copy,
             library::use_item,
             library::item_groups,
+            sync::engine::sync_status,
+            sync::engine::sync_connect,
+            sync::engine::sync_disconnect,
+            sync::engine::sync_now,
+            sync::engine::sync_continue,
+            sync::engine::sync_shown,
             shortcut::summon_shortcut,
             shortcut::set_summon_shortcut
         ])
@@ -61,6 +68,7 @@ pub fn run() {
             window::create(handle)?;
             shortcut::start(handle);
             update::start(handle);
+            sync::engine::start(handle);
             tray::create(handle)?;
             Ok(())
         })

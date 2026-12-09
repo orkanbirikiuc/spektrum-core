@@ -149,7 +149,11 @@ One at a time, never two at once. A request to sync that arrives during a cycle 
 2. **Pull** each collection from its cursor until `more` is false. Each page is applied and its cursor saved in one local transaction.
 3. **Push** the changed records. Each is first stored as a pending push, with a new change id, the base's `change` as `parent`, and the generation it knows plus one. Then it is sent. `ok` makes it the base.
 
-A `conflict` in step 3 forgets that pending push, and the next cycle's pull brings what it conflicted with. A cycle that fails in one step still tries the next, since the check on `parent` keeps a push safe without a pull before it.
+A `conflict` in step 3 forgets that pending push. The pull that brings what it conflicted with may follow at once, or in the next cycle.
+
+If step 1 cannot reach the server the cycle ends there: a record with an unanswered push must not meet the feed before that push is settled, or the device would take its own change for another's. If step 2 cannot reach the server, step 3 is still tried, since the check on `parent` keeps a push safe without a pull before it.
+
+A `refused` change is not sent again as it is. A client tries it again when its owner asks for a cycle, or after it was restarted.
 
 ## Applying a change from the feed
 
@@ -179,8 +183,8 @@ A deletion is a change with `deleted` true. It stays the record's head for good 
 
 A 409 `instance_mismatch`, or a `server` in a response that differs from the one the device was connected to, stops the device's sync. It tells its owner which of two things happened and does nothing until they answer:
 
-- **Another instance**: this is a different server. Connecting to it is a decision, since it merges this device's library with whatever that server holds.
-- **A later epoch of the same instance**: the server was restored. When the owner agrees, the device takes the new epoch, sets its cursors to 0 and runs a cycle. It marks nothing as changed. Rule 5 puts back what the server lost, from whichever device holds the latest version.
+- **Another instance**: this is a different server. Connecting to it is a decision, since it merges this device's library with whatever that server holds. A device that does so forgets every base. Its records then meet that server's as rule 7 says, with nothing to start from: a record both hold alike is agreed on, and one whose text differs is kept twice.
+- **A later epoch of the same instance**: the server was restored. When the owner agrees, the device takes the new epoch, sets its cursors to 0 and runs a cycle. It marks nothing as changed. Rule 5 puts back what the server lost, from whichever device holds the latest version. A record the whole feed of the new epoch did not name is one the server no longer holds at all: the device forgets its base for it, keeps the generation, and so sends it as a new record.
 
 A response without `server` is an error, not a change.
 

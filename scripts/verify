@@ -19,6 +19,11 @@ npx tauri build --no-bundle
 step "clippy"
 cargo clippy --all-targets -- -D warnings
 step "rust tests"
+# With the server's repository beside this one, sync is also tested against the real server.
+if [ -d ../spektrum-server ] && command -v go > /dev/null; then
+  (cd ../spektrum-server && go build -o "$OLDPWD/target/spektrum-server" ./cmd/spektrum-server)
+  export SPEKTRUM_SERVER="$PWD/target/spektrum-server"
+fi
 cargo test
 
 echo

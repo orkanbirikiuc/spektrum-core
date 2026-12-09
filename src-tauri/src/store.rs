@@ -65,6 +65,41 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE buffers ADD COLUMN item_id TEXT;
     ALTER TABLE buffers ADD COLUMN item_revision INTEGER;
 ",
+    // Sync (docs/protocol.md). `sync_records` is what the device knows of each
+    // synced record, apart from the record and outliving it: the version last
+    // agreed on with the server, the highest generation seen, a push that was
+    // sent and not answered, and why the record cannot sync for now. `epoch`
+    // is the server's epoch in which the base was last seen to hold.
+    // `sync_held` keeps a change the device cannot read, as it came.
+    // `sync_set_aside` keeps what sync replaced and nothing else holds.
+    "
+    CREATE TABLE sync_records (
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        base_change TEXT,
+        base_payload TEXT,
+        base_deleted INTEGER NOT NULL DEFAULT 0,
+        generation INTEGER NOT NULL DEFAULT 0,
+        epoch INTEGER NOT NULL DEFAULT 0,
+        pending TEXT,
+        standing TEXT,
+        PRIMARY KEY (collection, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE sync_held (
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        envelope TEXT NOT NULL,
+        PRIMARY KEY (collection, id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE sync_set_aside (
+        seq INTEGER PRIMARY KEY,
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        why TEXT NOT NULL,
+        at INTEGER NOT NULL
+    ) STRICT;
+",
 ];
 
 const BLANK: &str = "trim(content, char(9, 10, 13, 32)) = ''";

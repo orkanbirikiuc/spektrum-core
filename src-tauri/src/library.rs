@@ -5,7 +5,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 use crate::store::{
@@ -346,6 +346,14 @@ fn reply<T>(result: Result<T>) -> Reply<T> {
     result.map_err(|error| error.to_string())
 }
 
+// The library changed, so sync is asked for a round.
+fn changed<T>(app: &AppHandle, result: Result<T>) -> Reply<T> {
+    if result.is_ok() {
+        crate::sync::engine::poke(app);
+    }
+    reply(result)
+}
+
 #[tauri::command(async)]
 pub fn find_items(store: State<'_, Store>, query: String) -> Reply<Vec<Found>> {
     reply(store.find_items(&query, 100))
@@ -358,40 +366,49 @@ pub fn item(store: State<'_, Store>, id: String) -> Reply<Option<Item>> {
 
 #[tauri::command(async)]
 pub fn keep_new(
+    app: AppHandle,
     store: State<'_, Store>,
     name: String,
     content: String,
     group: Option<String>,
     buffer: Option<String>,
 ) -> Reply<Item> {
-    reply(store.keep_new(&name, &content, group.as_deref(), buffer.as_deref()))
+    changed(
+        &app,
+        store.keep_new(&name, &content, group.as_deref(), buffer.as_deref()),
+    )
 }
 
 #[tauri::command(async)]
 pub fn keep(
+    app: AppHandle,
     store: State<'_, Store>,
     id: String,
     content: String,
     base: i64,
     buffer: Option<String>,
 ) -> Reply<Kept> {
-    reply(store.keep(&id, &content, base, buffer.as_deref()))
+    changed(&app, store.keep(&id, &content, base, buffer.as_deref()))
 }
 
 #[tauri::command(async)]
 pub fn describe_item(
+    app: AppHandle,
     store: State<'_, Store>,
     id: String,
     name: String,
     group: Option<String>,
     color: Option<String>,
 ) -> Reply<Item> {
-    reply(store.describe_item(&id, &name, group.as_deref(), color.as_deref()))
+    changed(
+        &app,
+        store.describe_item(&id, &name, group.as_deref(), color.as_deref()),
+    )
 }
 
 #[tauri::command(async)]
-pub fn remove_item(store: State<'_, Store>, id: String) -> Reply<()> {
-    reply(store.remove_item(&id))
+pub fn remove_item(app: AppHandle, store: State<'_, Store>, id: String) -> Reply<()> {
+    changed(&app, store.remove_item(&id))
 }
 
 #[tauri::command(async)]
