@@ -1,4 +1,5 @@
 mod autostart;
+mod library;
 mod measure;
 mod shortcut;
 mod store;
@@ -32,6 +33,16 @@ pub fn run() {
             store::close_buffer,
             store::reopen_buffer,
             store::closed_buffers,
+            library::find_items,
+            library::item,
+            library::keep_new,
+            library::keep,
+            library::describe_item,
+            library::remove_item,
+            library::open_item,
+            library::rebase_copy,
+            library::use_item,
+            library::item_groups,
             shortcut::summon_shortcut,
             shortcut::set_summon_shortcut
         ])

@@ -9,6 +9,8 @@ use serde::Serialize;
 use tauri::State;
 use uuid::Uuid;
 
+use crate::library::Item;
+
 // The schema changes only by appending here. A shipped entry is never edited.
 const MIGRATIONS: &[&str] = &[
     "
@@ -31,9 +33,45 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
 ",
+    // The library: texts kept under a name. `revision` counts the texts an
+    // item has held, and each one it replaced stays in `item_versions`.
+    // `item_use` belongs to this installation. A buffer with `item_id` is a
+    // working copy, taken from the item at `item_revision`.
+    "
+    CREATE TABLE items (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        group_name TEXT,
+        color TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        removed_at INTEGER
+    ) STRICT;
+    CREATE TABLE item_versions (
+        item_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        replaced_at INTEGER NOT NULL,
+        PRIMARY KEY (item_id, revision)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE item_use (
+        item_id TEXT PRIMARY KEY,
+        used_at INTEGER NOT NULL,
+        uses INTEGER NOT NULL DEFAULT 0
+    ) STRICT, WITHOUT ROWID;
+    ALTER TABLE buffers ADD COLUMN item_id TEXT;
+    ALTER TABLE buffers ADD COLUMN item_revision INTEGER;
+",
 ];
 
 const BLANK: &str = "trim(content, char(9, 10, 13, 32)) = ''";
+// A buffer with the kept text it is a working copy of, if that is still kept.
+pub(crate) const BUFFER: &str = "SELECT b.id, b.content, b.position, b.view, b.item_revision,
+        i.id, i.name, i.content, i.group_name, i.color, i.revision
+    FROM buffers b LEFT JOIN items i ON i.id = b.item_id AND i.removed_at IS NULL";
 const ACTIVE: &str = "active_buffer";
 const SETTINGS: &str = "ui_settings";
 
@@ -45,6 +83,10 @@ pub enum Error {
     NewerSchema { found: usize, known: usize },
     #[error("no buffer with id {0}")]
     NoSuchBuffer(String),
+    #[error("no kept text with id {0}")]
+    NoSuchItem(String),
+    #[error("a kept text needs a name")]
+    NoName,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -58,6 +100,15 @@ pub struct Buffer {
     pub content: String,
     pub position: i64,
     pub view: Option<String>,
+    pub link: Option<Link>,
+}
+
+// What makes a buffer a working copy: the kept text as the library holds it
+// now, and the revision of it the copy was taken from.
+#[derive(Debug, Serialize)]
+pub struct Link {
+    pub item: Item,
+    pub revision: i64,
 }
 
 // What a launch brings back: the tabs, the one that was in front, and the
@@ -80,7 +131,7 @@ pub struct Closed {
 }
 
 const HEAD_CHARS: usize = 400;
-const EXCERPT_CHARS: usize = 160;
+pub(crate) const EXCERPT_CHARS: usize = 160;
 
 pub struct Store {
     connection: Mutex<Connection>,
@@ -94,7 +145,7 @@ impl Store {
         Self::with(connection)
     }
 
-    fn with(mut connection: Connection) -> Result<Self> {
+    pub(crate) fn with(mut connection: Connection) -> Result<Self> {
         migrate(&mut connection)?;
         drop_blank_buffers(&mut connection)?;
         Ok(Self {
@@ -119,10 +170,9 @@ impl Store {
     pub fn open_buffers(&self) -> Result<Vec<Buffer>> {
         let connection = self.connection();
         let buffers = {
-            let mut statement = connection.prepare(
-                "SELECT id, content, position, view FROM buffers WHERE deleted_at IS NULL
-                 ORDER BY position, created_at",
-            )?;
+            let mut statement = connection.prepare(&format!(
+                "{BUFFER} WHERE b.deleted_at IS NULL ORDER BY b.position, b.created_at"
+            ))?;
             statement
                 .query_map([], read_buffer)?
                 .collect::<rusqlite::Result<Vec<_>>>()?
@@ -138,16 +188,21 @@ impl Store {
         insert_buffer(&connection, open_count(&connection)?)
     }
 
-    // Closing keeps the text, unless there is none to keep. Returns the fresh
-    // buffer that replaces the last one closed.
+    // Closing keeps the text, unless there is none to keep: a blank buffer,
+    // or a working copy that holds exactly what the library holds. Returns
+    // the fresh buffer that replaces the last one closed.
     pub fn close_buffer(&self, id: &str) -> Result<Option<Buffer>> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
         let (position, blank): (i64, bool) = transaction
             .query_row(
                 &format!(
-                    "SELECT position, {BLANK} FROM buffers
-                     WHERE id = ?1 AND deleted_at IS NULL"
+                    "SELECT position, {BLANK} OR EXISTS (
+                         SELECT 1 FROM items
+                         WHERE items.id = buffers.item_id AND items.removed_at IS NULL
+                             AND items.content = buffers.content
+                     )
+                     FROM buffers WHERE id = ?1 AND deleted_at IS NULL"
                 ),
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -189,8 +244,10 @@ impl Store {
         let closed = match id {
             None => transaction
                 .query_row(
-                    "SELECT id, content, position, view FROM buffers
-                     WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1",
+                    &format!(
+                        "{BUFFER} WHERE b.deleted_at IS NOT NULL
+                         ORDER BY b.deleted_at DESC LIMIT 1"
+                    ),
                     [],
                     read_buffer,
                 )
@@ -198,8 +255,7 @@ impl Store {
             Some(id) => Some(
                 transaction
                     .query_row(
-                        "SELECT id, content, position, view FROM buffers
-                         WHERE id = ?1 AND deleted_at IS NOT NULL",
+                        &format!("{BUFFER} WHERE b.id = ?1 AND b.deleted_at IS NOT NULL"),
                         [id],
                         read_buffer,
                     )
@@ -313,7 +369,7 @@ impl Store {
         Ok(())
     }
 
-    fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn connection(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.connection
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -322,7 +378,7 @@ impl Store {
 
 // Text as search compares it: without case, and with the dotted and dotless
 // i of Turkish taken as one letter. src/tabSearch.ts folds the same way.
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.to_lowercase()
         .chars()
         .filter(|&letter| letter != '\u{307}')
@@ -331,7 +387,7 @@ fn fold(text: &str) -> String {
 }
 
 // The first line that holds `needle`, cut to fit a row with the match in it.
-fn excerpt(content: &str, needle: &str) -> Option<String> {
+pub(crate) fn excerpt(content: &str, needle: &str) -> Option<String> {
     content.lines().find_map(|line| {
         let line = line.trim();
         let folded = fold(line);
@@ -351,16 +407,32 @@ fn excerpt(content: &str, needle: &str) -> Option<String> {
     })
 }
 
-fn read_buffer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Buffer> {
+// A row of `BUFFER`.
+pub(crate) fn read_buffer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Buffer> {
+    let link = match (row.get::<_, Option<String>>(5)?, row.get(4)?) {
+        (Some(id), Some(revision)) => Some(Link {
+            item: Item {
+                id,
+                name: row.get(6)?,
+                content: row.get(7)?,
+                group: row.get(8)?,
+                color: row.get(9)?,
+                revision: row.get(10)?,
+            },
+            revision,
+        }),
+        _ => None,
+    };
     Ok(Buffer {
         id: row.get(0)?,
         content: row.get(1)?,
         position: row.get(2)?,
         view: row.get(3)?,
+        link,
     })
 }
 
-fn open_count(connection: &Connection) -> Result<i64> {
+pub(crate) fn open_count(connection: &Connection) -> Result<i64> {
     Ok(connection.query_row(
         "SELECT count(*) FROM buffers WHERE deleted_at IS NULL",
         [],
@@ -379,6 +451,7 @@ fn insert_buffer(connection: &Connection, position: i64) -> Result<Buffer> {
         content: String::new(),
         position,
         view: None,
+        link: None,
     })
 }
 
@@ -430,13 +503,13 @@ fn schema_version(connection: &Connection) -> Result<usize> {
     Ok(usize::try_from(version).unwrap_or(usize::MAX))
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
-type Reply<T> = std::result::Result<T, String>;
+pub(crate) type Reply<T> = std::result::Result<T, String>;
 
 #[tauri::command(async)]
 pub fn open_session(store: State<'_, Store>) -> Reply<Session> {
@@ -728,6 +801,39 @@ mod tests {
         assert_eq!(open(&store), [("first".into(), 0), ("second".into(), 1)]);
         assert!(session.buffers.iter().all(|buffer| buffer.view.is_none()));
         assert!(session.active.is_none());
+        assert_eq!(
+            store.reopen_buffer(None).unwrap().unwrap().content,
+            "closed"
+        );
+    }
+
+    #[test]
+    fn a_file_from_the_first_release_keeps_its_tabs_and_gains_an_empty_library() {
+        let connection = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..3] {
+            connection.execute_batch(sql).unwrap();
+        }
+        connection.pragma_update(None, "user_version", 3).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO buffers
+                     (id, content, revision, created_at, updated_at, position, view)
+                 VALUES ('one', 'first', 3, 1, 2, 0, 'cursor'), ('two', 'second', 1, 3, 4, 1, NULL);
+                 INSERT INTO buffers
+                     (id, content, revision, created_at, updated_at, position, deleted_at)
+                 VALUES ('gone', 'closed', 2, 5, 6, 1, 7);
+                 INSERT INTO local_state (key, value) VALUES ('active_buffer', 'two');",
+            )
+            .unwrap();
+
+        let store = Store::with(connection).unwrap();
+        let session = store.session().unwrap();
+
+        assert_eq!(open(&store), [("first".into(), 0), ("second".into(), 1)]);
+        assert_eq!(session.buffers[0].view.as_deref(), Some("cursor"));
+        assert_eq!(session.active.as_deref(), Some("two"));
+        assert!(session.buffers.iter().all(|buffer| buffer.link.is_none()));
+        assert!(store.find_items("", 10).unwrap().is_empty());
         assert_eq!(
             store.reopen_buffer(None).unwrap().unwrap().content,
             "closed"
