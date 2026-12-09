@@ -9,7 +9,7 @@ spektrum is a scratchpad the owner summons with a global shortcut, to write long
 - It stays usable with hundreds of tabs open. The owner used to open tabs and never close them, past 300, and means to change that.
 - It is tray-only: no dock, taskbar or app-switcher entry. Only Quit in the tray menu ends it, so Cmd+Q is not bound.
 - A solid, simple foundation matters more than features.
-- Later stages are snippets and templates, then sync through a self-hosted server, then a remote vault. The owner wants to reach the server stages early, once the core covers their daily work. None is designed. Do not build toward them.
+- It has a library of texts the owner keeps under a name, which syncs between their machines through their own server. What may follow is in docs/plan.md: fields in templates, tabs on the server, end-to-end encryption, a remote vault. None of those is designed. Do not build toward them.
 
 ### The bar for the loop
 
@@ -24,13 +24,13 @@ This holds on both machines, and the owner checks it by hand.
 Why: every use the owner described is the loop, and none opens or saves a file. This keeps encodings, unsaved-changes state and file watching out of the foundation.
 Rejected: a Notepad++-like file editor, which was the original request.
 
-### One app, whose boundary is the scratchpad plus snippets
+### One app, whose boundary is the scratchpad plus its library
 Why: sync is an enabler and the vault is a separate later feature. Memory, model training and agent collaboration are separate projects that would reach spektrum's data through an API. A larger library or settings view is another window of this app.
 Rejected: a plugin system, and a second, fuller application. Neither is needed for anything in sight.
 
 ### Local-first
 Why: local data is the source of truth and the app works fully offline. A daily tool must not wait on a server, and an open-source release stays usable by anyone.
-Rejected: building the server first. Templates cut prompt-writing time without one.
+Rejected: a client that cannot work without its server.
 
 ### Tauri 2 shell: Rust core, system webview
 Why: it is light enough for a utility that runs all day, and tray, global shortcut, hidden dock icon, launch at login and updates are established there.
@@ -45,8 +45,8 @@ Why: editing state lives in CodeMirror, and routing it through Rust puts a hop o
 Rejected: making every user action a named core command, and a command framework or palette, until something needs one.
 
 ### SQLite owned by the core, saving every change
-Why: atomic writes, full-text search when it is needed, and soft deletes that let a closed tab keep its text. Records carry a stable ID, timestamps and a revision counter, and the schema changes only through migrations. Nothing waits for exit to be saved: a tray app ends by shutdown, update or crash more often than by Quit. What belongs to one installation, such as the tab in front and the window frame, is kept in `local_state`, apart from content, so that it is never taken for content when sync is designed.
-Rejected: designing sync metadata now. The sync algorithm is open and decides what metadata is needed, so sync will bring its own migration. Do not treat the schema as sync-ready.
+Why: atomic writes, full-text search when it is needed, and soft deletes that let a closed tab keep its text. Records carry a stable ID, timestamps and a revision counter, and the schema changes only through migrations. Nothing waits for exit to be saved: a tray app ends by shutdown, update or crash more often than by Quit. What belongs to one installation, such as the tab in front and the window frame, is kept in `local_state`, apart from content, so that sync never takes it for content.
+Rejected: sync metadata designed ahead of the sync that needs it. The library's came with sync, in tables of its own. Tabs have none: do not treat `buffers` as sync-ready.
 
 ### The window stays until dismissed, on top, where it was shown
 Why: the owner rereads and reformats text beside other apps, so a click elsewhere must not bury it. They found it odd when it followed them across desktops. It moves only when the shortcut brings it to the display and desktop in use. Revisit staying open after a week of daily use.
@@ -68,6 +68,22 @@ Rejected: making copy-and-hide the centre of the loop, as the brief proposed.
 Why: it would silently store everything copied, secrets included, for features that are not designed. The owner keeps clipboard history off.
 Rejected: logging each copy as searchable history and a later training corpus.
 
+### Kept texts live in a table of their own and change only by an explicit keep
+Why: the owner wants texts kept under a name and reused while writing. A stray keystroke must not change a template on every machine, and a change from another device must never meet an open editor. In the tabs' table an item's survival and a scratch tab's privacy would hang on a condition in every statement. Tabs stay the only editor and still never ask to save.
+Rejected: a kept text as a named tab, in one table. A second editor inside the library. An item that saves itself as it is typed in.
+
+### Grouping and colour belong to kept texts, not to tabs
+Why: organising pays off in the library, and a tab worth pinning is a tab worth keeping. The owner left this to the session.
+Rejected: tab groups, coloured tabs and pinned tabs.
+
+### Only the library syncs. Tabs stay on their device
+Why: the owner does not need tabs to sync at first, and a scratch tab may hold a pasted secret. Sync code that reads no tab's text cannot upload one.
+Rejected: syncing every buffer.
+
+### Sync is a small protocol of the project's own, against a Go server in its own repository
+Why: no ready-made engine fits a Rust core with one self-hosted server. Go is the owner's preference and leaves few dependencies facing the internet. The server never reads a payload, so the encryption the owner put off needs no new protocol. One server belongs to one owner: any device's token opens the whole library, and a second person would run a server of their own. The contract is docs/protocol.md.
+Rejected: PowerSync, sqlite-sync, Turso, ElectricSQL and cr-sqlite, as they stood in December 2026. A text CRDT, which merges simultaneous typing that one person on two machines rarely does, and can be adopted later inside the payload. Syncing a shared file. A Rust server sharing types with the client. Accounts on a shared server.
+
 ### Windows is built by GitHub Actions and tested by the owner
 Why: sessions run on the Mac, cross-compiling Tauri to Windows from macOS is not dependable, and the owner's Windows Claude Code runs in WSL2. If Windows window work needs faster iteration than a CI round trip, the owner can install Claude Code natively on the Windows PC.
 Rejected: setting up a native Windows session before knowing it is needed.
@@ -85,7 +101,7 @@ Why: the owner chose this for 0.1.1, knowing the signed builds become public dow
 Rejected: nothing. What replaces it if the repository goes private is undecided.
 
 ### The release job takes the signing secrets only for the bundling step
-Why: they sign what the owner's machines install by themselves. `scripts/verify` compiles everything first, so no build script or macro from a dependency runs beside them.
+Why: they sign what the owner's machines install by themselves. `scripts/verify` compiles everything first, so no build script or macro from a dependency runs beside them. CI fetches the server's `main` to test sync against it. The release job does not: that is unpinned code from another repository.
 Rejected: tauri-action or any other third-party action, and a build cache. Each puts code or files the project does not control beside the secrets.
 
 Last curated: 2026-12-09
