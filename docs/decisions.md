@@ -76,4 +76,16 @@ Rejected: setting up a native Windows session before knowing it is needed.
 Why: every way to sign them is closed to the project or buys nothing yet. Revisit at the open-source release.
 Rejected: a bought certificate (none gives SmartScreen reputation at once). Microsoft's signing service (takes individuals only in the United States and Canada). The open-source routes (need a public project).
 
-Last curated: 2026-12-08
+### A release is a version tag cut at the owner's word, and an update installs only when the owner picks it
+Why: an update replaces the daily copy and cannot be taken back, a schema change cannot be undone, and the app must never restart under the owner. The tray offers a new version and waits.
+Rejected: a release on every push. Installing updates without asking.
+
+### Updates come from this repository's public GitHub Releases
+Why: the owner chose this for 0.1.1, knowing the signed builds become public downloads. Installed copies read the releases without signing in and fail quietly, so updates stop unnoticed if the repository goes private, which the owner has said it may. Decide where updates come from before that.
+Rejected: nothing. What replaces it if the repository goes private is undecided.
+
+### The release job takes the signing secrets only for the bundling step
+Why: they sign what the owner's machines install by themselves. `scripts/verify` compiles everything first, so no build script or macro from a dependency runs beside them.
+Rejected: tauri-action or any other third-party action, and a build cache. Each puts code or files the project does not control beside the secrets.
+
+Last curated: 2026-12-09
