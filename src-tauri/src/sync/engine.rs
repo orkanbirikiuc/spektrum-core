@@ -241,8 +241,9 @@ fn connect(app: &AppHandle, url: &str, token: &str, merge: bool) -> Reply<Connec
 }
 
 #[tauri::command(async)]
-pub fn sync_disconnect(store: State<'_, Store>) -> Reply<Status> {
+pub fn sync_disconnect(app: AppHandle, store: State<'_, Store>) -> Reply<Status> {
     reply(store.sync_disconnect())?;
+    let _ = app.emit(SYNC_CHANGED, ());
     reply(status(&store))
 }
 
@@ -260,6 +261,7 @@ pub fn sync_continue(app: AppHandle, store: State<'_, Store>) -> Reply<Status> {
     let stopped = reply(store.sync_stopped())?.and_then(|text| serde_json::from_str(&text).ok());
     if let Some(Stopped::Restored { epoch }) = stopped {
         reply(store.sync_take_epoch(epoch))?;
+        let _ = app.emit(SYNC_CHANGED, ());
         send(&app, Poke::Now);
     }
     reply(status(&store))

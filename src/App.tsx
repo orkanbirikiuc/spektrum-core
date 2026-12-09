@@ -33,6 +33,8 @@ export function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [problem, setProblem] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Sync waits for the owner: said in the title bar until they have acted.
+  const [syncStopped, setSyncStopped] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>();
   const [appearance, setAppearance] = useState(DEFAULT);
   // The same two as above, for callbacks that outlive a render.
@@ -97,6 +99,16 @@ export function App() {
     return core.onLibraryChanged(() => void workspace.refreshItems());
   }, [workspace]);
 
+  useEffect(() => {
+    const read = () =>
+      core.syncStatus().then(
+        (status) => setSyncStopped(status.stopped !== null),
+        (error: unknown) => console.error("sync status not read", error),
+      );
+    read();
+    return core.onSyncChanged(read);
+  }, []);
+
   // The window coming up is a moment to sync, if no round ran lately.
   useEffect(() => {
     window.addEventListener("focus", core.syncShown);
@@ -113,8 +125,8 @@ export function App() {
     <div className="app">
       <header className="titlebar" data-tauri-drag-region>
         {workspace && <TabStrip workspace={workspace} />}
-        {problem ? (
-          <span className="problem">{problem}</span>
+        {problem || syncStopped ? (
+          <span className="problem">{problem ?? "Sync has stopped. The settings say why."}</span>
         ) : (
           notice && <span className="notice">{notice}</span>
         )}
