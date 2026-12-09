@@ -75,10 +75,14 @@ button {
   scrollbar-width: none;
 }
 
+/* The width is a width, not a flex basis: WebKit sizes the list from what its
+   tabs hold when only a basis is given, and a long title then made the list
+   wider than its tabs and pushed the + away. */
 .tab {
-  flex: 0 1 168px;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
+  width: 168px;
   min-width: 112px;
   height: 26px;
   border-radius: var(--radius);

@@ -4,6 +4,7 @@
 //
 //   ?scheme=dark        light or dark, whatever the system says
 //   ?tabs=12            how many open tabs
+//   ?title=A long line  the first line of the first tab
 //   ?show=find          find, switcher or settings, opened once the page is up
 //   ?q=deploy           typed into the find field or the switcher
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -18,6 +19,8 @@ const TEXTS = [
   "## Notes from the call\n\nİstanbul office moves in March.",
   "Translate the release notes into Turkish.",
 ];
+const title = params.get("title");
+if (title) TEXTS[0] = `${title}\n\n${TEXTS[0]}`;
 const buffers = Array.from({ length: Number(params.get("tabs") ?? 3) }, (_, position) => ({
   id: `b${position}`,
   content: TEXTS[position % TEXTS.length] ?? "",

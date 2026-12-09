@@ -35,6 +35,7 @@ shot() {
 
 shot editor "tabs=3"
 shot tabs "tabs=14"
+shot long-title "tabs=2&title=A%20first%20line%20that%20goes%20on%20well%20past%20the%20width%20of%20its%20tab"
 shot find "show=find&q=deploy"
 shot switcher "show=switcher"
 shot switcher-query "show=switcher&q=deploy"
