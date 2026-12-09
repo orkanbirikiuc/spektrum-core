@@ -3,13 +3,8 @@
 ## Current milestone: First release
 Goal: the scratchpad the owner keeps open all day: several tabs that come back exactly as they were, settings for the shortcuts, and builds that install without warnings.
 Done when: the owner works from a signed, installed build on both machines, and quitting and relaunching brings back every tab with its text, order, cursor and scroll.
-- Signed builds: Developer ID and notarisation on macOS (an Apple Developer account exists). Windows stays unsigned for now (main)
 - An updater, so a new version installs itself on both machines (main)
 - Launch at login, once the app runs from a signed install (main)
-- A tab switcher: one shortcut that lists every tab, open and closed, and filters as you type (main)
-- Settings: the summon shortcut, reporting a chord that fails to register (main)
-- Find and replace (main)
-- A shortcut that parks the clipboard in a new tab, and an optional copy-and-hide shortcut for the owner to try (main)
 
 ## Later
 - Snippets and templates: labelled saved text with fast insertion and search, first for the environment and convention blocks the owner restates in every prompt, and templates with fields to fill in.
