@@ -25,6 +25,9 @@ if [ -d ../spektrum-server ] && command -v go > /dev/null; then
   case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) server="$server.exe" ;; esac
   (cd ../spektrum-server && go build -o "$server" ./cmd/spektrum-server)
   export SPEKTRUM_SERVER="$server"
+  echo "sync is tested against the real server: $server"
+else
+  echo "sync is not tested against the real server: ../spektrum-server or go is missing"
 fi
 cargo test
 

@@ -264,6 +264,11 @@ mod tests {
         };
 
         let Some(binary) = std::env::var_os("SPEKTRUM_SERVER") else {
+            // Where the server is expected, as on CI, a skip must not pass for a run.
+            assert!(
+                std::env::var_os("SPEKTRUM_SERVER_REQUIRED").is_none(),
+                "SPEKTRUM_SERVER names no server to run, and one is required here"
+            );
             eprintln!("skipped: SPEKTRUM_SERVER does not name a server to run");
             return;
         };

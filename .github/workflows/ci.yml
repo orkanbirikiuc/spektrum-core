@@ -35,6 +35,8 @@ jobs:
         run: git clone --depth 1 https://github.com/orkanbirikiuc/spektrum-server.git ../spektrum-server
       - name: Verify
         shell: bash
+        env:
+          SPEKTRUM_SERVER_REQUIRED: 1
         run: scripts/verify
       - name: Bundle
         run: npx tauri build
