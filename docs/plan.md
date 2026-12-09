@@ -1,12 +1,14 @@
 # Plan
 
-## Current milestone: First release
-Goal: the scratchpad the owner keeps open all day: several tabs that come back exactly as they were, settings for the shortcuts, and builds that install without warnings.
-Done when: the owner works from a signed, installed build on both machines, and quitting and relaunching brings back every tab with its text, order, cursor and scroll.
-- An updater, so a new version installs itself on both machines (main)
-- Launch at login, once the app runs from a signed install (main)
+## Current milestone: The library and its sync
+Goal: texts the owner keeps under a name and reuses while writing prompts, the same on both machines.
+Done when: the owner uses the library in daily prompt writing, and a text kept on one machine can be found and inserted on the other within a minute.
+- The library in the client: kept texts in their own table, a palette to find, insert and copy them, keeping from a tab or a selection, and working copies in tabs (main)
+- The sync protocol and the server, in its own repository, running on one of the owner's servers with a copy of its data on a second (server, a scope to open)
+- Sync of the library in the client, with a section for it in the settings (main)
 
 ## Later
-- Snippets and templates: labelled saved text with fast insertion and search, first for the environment and convention blocks the owner restates in every prompt, and templates with fields to fill in.
-- Sync through a self-hosted server in its own repository (the owner prefers Go and Docker Compose and has three Ubuntu VPSs). Backup of the client's data comes with it. Open: the algorithm, end-to-end encryption against a vault the server must read, and tabs that never sync.
+- Fields to fill in inside a kept text, for templates.
+- Tabs on the server: a backup of the client's data, and tabs that sync if the owner comes to want them.
+- End-to-end encryption, against a vault the server must read.
 - A remote vault on that server, for the owner's notes and as context for agents.
