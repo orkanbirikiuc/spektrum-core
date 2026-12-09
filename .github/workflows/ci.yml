@@ -33,6 +33,10 @@ jobs:
       - name: Fetch the server
         shell: bash
         run: git clone --depth 1 https://github.com/orkanbirikiuc/spektrum-server.git ../spektrum-server
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
       - name: Verify
         shell: bash
         env:
