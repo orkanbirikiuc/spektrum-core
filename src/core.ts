@@ -1,9 +1,42 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+// A text kept in the library under a name. `revision` counts the texts it has held.
+export type Item = {
+  id: string;
+  name: string;
+  content: string;
+  group: string | null;
+  color: string | null;
+  revision: number;
+};
+
+// What makes a tab a working copy: the kept text as the library holds it now,
+// and the revision of it the copy was taken from.
+export type Link = { item: Item; revision: number };
+
 // An open buffer is a tab. `position` is its place in the strip. `view` is the
 // cursor and scroll as the UI last stored them.
-export type Buffer = { id: string; content: string; position: number; view: string | null };
+export type Buffer = {
+  id: string;
+  content: string;
+  position: number;
+  view: string | null;
+  link: Link | null;
+};
+
+// A kept text as a list shows it, with the line a search found it by or its first line.
+export type Found = {
+  id: string;
+  name: string;
+  group: string | null;
+  color: string | null;
+  excerpt: string;
+};
+
+// What keeping a working copy came to. "moved" says the library holds a text
+// the copy was not taken from, and that nothing was changed.
+export type Kept = { outcome: "done" | "moved"; item: Item };
 
 // What a launch brings back: the tabs, the one that was in front, and the
 // interface's own settings as it last stored them.
@@ -54,6 +87,68 @@ export function reopenBuffer(id?: string): Promise<Buffer | null> {
 // Most recently closed first. With a query, only those whose text holds it.
 export function closedBuffers(query: string): Promise<Closed[]> {
   return invoke("closed_buffers", { query });
+}
+
+// The kept texts, the most recently used first. With a query, those that hold every word of it.
+export function findItems(query: string): Promise<Found[]> {
+  return invoke("find_items", { query });
+}
+
+export function item(id: string): Promise<Item | null> {
+  return invoke("item", { id });
+}
+
+// Keeps a text under a name. With a buffer, that tab becomes a working copy of it.
+export function keepNew(
+  name: string,
+  content: string,
+  group: string | null,
+  buffer: string | null,
+): Promise<Item> {
+  return invoke("keep_new", { name, content, group, buffer });
+}
+
+// Puts a working copy's text in the place of the kept one, if `base` is the
+// revision the library holds now.
+export function keep(
+  id: string,
+  content: string,
+  base: number,
+  buffer: string | null,
+): Promise<Kept> {
+  return invoke("keep", { id, content, base, buffer });
+}
+
+export function describeItem(
+  id: string,
+  name: string,
+  group: string | null,
+  color: string | null,
+): Promise<Item> {
+  return invoke("describe_item", { id, name, group, color });
+}
+
+// Takes a text out of the library. Its working copies stay as ordinary tabs.
+export function removeItem(id: string): Promise<void> {
+  return invoke("remove_item", { id });
+}
+
+// The working copy of a kept text that is already open, or a new one as the last tab.
+export function openItem(id: string): Promise<Buffer> {
+  return invoke("open_item", { id });
+}
+
+export function rebaseCopy(buffer: string, revision: number): Promise<void> {
+  return invoke("rebase_copy", { buffer, revision });
+}
+
+// A kept text was inserted, copied or opened. Lists put it first from now on.
+export function itemUsed(id: string): Promise<void> {
+  return invoke("use_item", { id });
+}
+
+export function itemGroups(): Promise<string[]> {
+  return invoke("item_groups");
 }
 
 // The chord that shows and hides the window, and whether the system gave it to us.

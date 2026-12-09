@@ -1,13 +1,25 @@
-import { EditorState, type Text } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
-import type { Buffer, Closed, Session } from "./core";
+import type { Buffer, Closed, Item, Kept, Session } from "./core";
 import { type Autosave, createAutosave } from "./editor/autosave";
 import { editorExtensions } from "./editor/extensions";
 import { parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
 import { type Entry, fold, matchTab, titleFrom } from "./tabSearch";
 
-export type TabInfo = { id: string; title: string };
+// How a working copy stands to its kept text: the same, changed here, or
+// changed here while the library went on to a later text.
+export type CopyState = "kept" | "edited" | "behind";
+export type TabItem = Pick<Item, "id" | "name" | "group" | "color"> & { state: CopyState };
+// A tab that is a working copy shows its item's name and carries `item`.
+export type TabInfo = { id: string; title: string; item?: TabItem };
 export type Tabs = { tabs: readonly TabInfo[]; activeId: string };
+
+// What keeping needs from the owner first: a name for a new text, or a choice
+// when the library holds a later text than the copy was taken from. `tab` is
+// the tab that becomes a working copy, null when only a selection is kept.
+export type KeepAsk =
+  | { kind: "name"; text: string; suggested: string; group: string | null; tab: string | null }
+  | { kind: "moved"; text: string; tab: string; item: Item };
 
 // The part of the core the workspace needs, so tests can stand in for it.
 export type Backend = {
@@ -18,13 +30,36 @@ export type Backend = {
   closedBuffers: (query: string) => Promise<Closed[]>;
   saveView: (id: string, view: string) => Promise<void>;
   setActive: (id: string) => Promise<void>;
+  item: (id: string) => Promise<Item | null>;
+  keepNew: (
+    name: string,
+    content: string,
+    group: string | null,
+    buffer: string | null,
+  ) => Promise<Item>;
+  keep: (id: string, content: string, base: number, buffer: string | null) => Promise<Kept>;
+  describeItem: (
+    id: string,
+    name: string,
+    group: string | null,
+    color: string | null,
+  ) => Promise<Item>;
+  removeItem: (id: string) => Promise<void>;
+  openItem: (id: string) => Promise<Buffer>;
+  rebaseCopy: (buffer: string, revision: number) => Promise<void>;
+  itemUsed: (id: string) => Promise<void>;
 };
 
 type Hooks = {
   onDismiss: () => void;
-  // The keyboard asked for the list of every tab, or for the settings.
+  // The keyboard asked for the list of every tab, the settings, or the library.
   onSwitcher: () => void;
   onSettings: () => void;
+  onLibrary: () => void;
+  // Keeping waits for a name or a choice.
+  onKeep: (ask: KeepAsk) => void;
+  // A word on what was just done, to show for a moment.
+  onNotice: (message: string) => void;
   // Puts text on the clipboard.
   onCopy: (text: string) => Promise<void>;
   // The keyboard asked for larger or smaller text, or with no step the default size.
@@ -35,12 +70,16 @@ type Hooks = {
 
 type Tab = {
   id: string;
+  // The first line of the text. A working copy shows its item's name instead.
   title: string;
   // Text, selection and undo history. Current for every tab but the active
   // one, whose state lives in the view until it is stashed.
   state: EditorState;
   // Cursor and scroll as last seen: restored from the core, or stashed.
   view?: ViewState;
+  // Set on a working copy: its item, and the revision the copy was taken from.
+  link?: { itemId: string; base: number };
+  copy?: CopyState;
 };
 
 export function titleOf(doc: Text): string {
@@ -51,7 +90,9 @@ export function titleOf(doc: Text): string {
 export class Workspace {
   private readonly backend: Backend;
   private readonly hooks: Hooks;
-  private tabs: Tab[];
+  private tabs: Tab[] = [];
+  // The kept texts that tabs are working copies of, as the library holds them.
+  private readonly items = new Map<string, { item: Item; text: Text }>();
   private activeId: string;
   private view: EditorView | undefined;
   private current: Tabs;
@@ -77,6 +118,8 @@ export class Workspace {
         goToTab: (index) => this.goTo(index),
         switchTab: hooks.onSwitcher,
         openSettings: hooks.onSettings,
+        openLibrary: hooks.onLibrary,
+        keep: () => this.keep(),
         copyAndDismiss: (text) => this.copyAndDismiss(text),
         textSize: hooks.onTextSize,
       }),
@@ -186,6 +229,143 @@ export class Workspace {
     this.view?.focus();
   }
 
+  // A kept text goes into the tab in front, where the cursor is. With `stay`
+  // a blank line follows it, ready for the next one.
+  insertItem(id: string, stay = false): Promise<void> {
+    return this.run("Could not insert the text", async () => {
+      const item = await this.fetch(id);
+      this.insert(stay ? `${item.content.replace(/\s+$/, "")}\n\n` : item.content);
+      this.used(id);
+    });
+  }
+
+  // The window goes once the kept text is on the clipboard.
+  copyItem(id: string): Promise<void> {
+    return this.run("Not copied", async () => {
+      const item = await this.fetch(id);
+      await this.hooks.onCopy(item.content);
+      this.used(id);
+      this.hooks.onDismiss();
+    });
+  }
+
+  // Shows the working copy of a kept text, as the last tab if none is open.
+  openItem(id: string): Promise<void> {
+    return this.run("Could not open the text", async () => {
+      const buffer = await this.backend.openItem(id);
+      this.used(id);
+      if (this.tabs.some((tab) => tab.id === buffer.id)) {
+        this.activate(buffer.id);
+        return;
+      }
+      this.stash();
+      this.tabs.push(this.toTab(buffer));
+      this.show(buffer.id);
+    });
+  }
+
+  // Mod+S. Selected text is kept as a new text, and with nothing selected
+  // the tab is kept.
+  keep(): void {
+    const view = this.view;
+    if (!view) return;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty) {
+      this.keepTab();
+      return;
+    }
+    const text = view.state.sliceDoc(from, to);
+    if (!text.trim()) return;
+    const suggested = titleFrom(text.split("\n"));
+    this.hooks.onKeep({ kind: "name", text, suggested, group: null, tab: null });
+  }
+
+  // A working copy goes back into its item. Any other tab is kept whole
+  // under a name and becomes a working copy.
+  keepTab(): void {
+    const tab = this.active();
+    const text = this.docOf(tab.id)?.toString() ?? "";
+    const kept = tab.link && this.items.get(tab.link.itemId)?.item;
+    if (!kept) {
+      if (!text.trim()) return;
+      this.hooks.onKeep({ kind: "name", text, suggested: tab.title, group: null, tab: tab.id });
+    } else if (tab.copy === "edited") {
+      void this.keepChanges(tab.id);
+    } else if (tab.copy === "behind") {
+      this.hooks.onKeep({ kind: "moved", text, tab: tab.id, item: kept });
+    } else {
+      this.hooks.onNotice(`“${kept.name}” is already kept`);
+    }
+  }
+
+  // Keeps `text` under a name. The tab named with it becomes a working copy.
+  keepNew(name: string, group: string | null, text: string, tabId: string | null): Promise<void> {
+    return this.run("Not kept", async () => {
+      const item = await this.backend.keepNew(name, text, group, tabId);
+      const tab = this.tabs.find((candidate) => candidate.id === tabId);
+      if (tab) tab.link = { itemId: item.id, base: item.revision };
+      this.learn(item);
+      this.publish();
+      this.hooks.onNotice(`Kept as “${item.name}”`);
+    });
+  }
+
+  // Puts a working copy's text into its item. With `replace`, also over a
+  // later text than the copy was taken from.
+  keepChanges(tabId: string, replace = false): Promise<void> {
+    return this.run("Not kept", async () => {
+      const tab = this.tabs.find((candidate) => candidate.id === tabId);
+      const kept = tab?.link && this.items.get(tab.link.itemId)?.item;
+      const text = this.docOf(tabId)?.toString();
+      if (!tab?.link || !kept || text === undefined) return;
+      const base = replace ? kept.revision : tab.link.base;
+      const { outcome, item } = await this.backend.keep(kept.id, text, base, tabId);
+      if (outcome === "done") tab.link.base = item.revision;
+      this.learn(item);
+      this.publish();
+      if (outcome === "done") this.hooks.onNotice(`Kept “${item.name}”`);
+      else this.hooks.onKeep({ kind: "moved", text, tab: tabId, item });
+    });
+  }
+
+  // Gives the working copy in front the text the library holds. Undo brings
+  // back what it held.
+  takeKept(): void {
+    const tab = this.active();
+    const kept = tab.link && this.items.get(tab.link.itemId);
+    if (!this.view || !kept) return;
+    this.view.dispatch({
+      changes: { from: 0, to: this.view.state.doc.length, insert: kept.text },
+      userEvent: "input",
+    });
+  }
+
+  describeItem(id: string, change: Partial<Pick<Item, "name" | "group" | "color">>): Promise<void> {
+    return this.run("Not changed", async () => {
+      const kept = this.items.get(id)?.item;
+      if (!kept) return;
+      const { name, group, color } = { ...kept, ...change };
+      this.learn(await this.backend.describeItem(id, name, group, color));
+      this.publish();
+    });
+  }
+
+  // Takes a kept text out of the library. Its working copies stay, as ordinary tabs.
+  removeItem(id: string): Promise<void> {
+    return this.run("Not removed", async () => {
+      await this.backend.removeItem(id);
+      this.items.delete(id);
+      for (const tab of this.tabs) {
+        if (tab.link?.itemId === id) {
+          tab.link = undefined;
+          tab.copy = undefined;
+        }
+      }
+      this.publish();
+      this.hooks.onNotice("Removed from the library. The text stays in this tab.");
+    });
+  }
+
   // The font or its size changed under the editor, which lays its lines out again.
   remeasure(): void {
     this.view?.requestMeasure();
@@ -206,7 +386,7 @@ export class Workspace {
     return this.tabs.flatMap((tab) => {
       const doc = this.docOf(tab.id);
       const entry = matchTab(
-        { id: tab.id, title: tab.title, lines: () => doc?.iterLines() ?? [] },
+        { id: tab.id, title: this.info(tab).title, lines: () => doc?.iterLines() ?? [] },
         query,
       );
       return entry ? [entry] : [];
@@ -247,9 +427,63 @@ export class Workspace {
     this.autosave.markDirty(this.activeId);
     const tab = this.active();
     const title = titleOf(update.state.doc);
-    if (title !== tab.title) {
+    const copy = tab.copy;
+    this.settle(tab);
+    if (title !== tab.title || copy !== tab.copy) {
       tab.title = title;
       this.publish();
+    }
+  }
+
+  // Puts text where the cursor is, in place of what is selected.
+  private insert(text: string): void {
+    const view = this.view;
+    if (!view) return;
+    view.dispatch({
+      ...view.state.replaceSelection(text),
+      scrollIntoView: true,
+      userEvent: "input.paste",
+    });
+  }
+
+  private async fetch(id: string): Promise<Item> {
+    const item = await this.backend.item(id);
+    if (!item) throw new Error("it is no longer in the library");
+    return item;
+  }
+
+  private used(id: string): void {
+    this.backend.itemUsed(id).catch((error) => console.error("use not recorded", error));
+  }
+
+  // Takes in a kept text as the library now holds it, and works out again how
+  // each working copy of it stands.
+  private learn(item: Item): void {
+    this.items.set(item.id, { item, text: Text.of(item.content.split(/\r\n?|\n/)) });
+    for (const tab of this.tabs) {
+      if (tab.link?.itemId === item.id) this.settle(tab);
+    }
+  }
+
+  // How a working copy stands to its kept text. A copy that holds the
+  // library's text counts as taken from it, whatever it was taken from.
+  private settle(tab: Tab): void {
+    const kept = tab.link && this.items.get(tab.link.itemId);
+    if (!tab.link || !kept) {
+      tab.copy = undefined;
+      return;
+    }
+    const { revision } = kept.item;
+    if (!(this.docOf(tab.id) ?? tab.state.doc).eq(kept.text)) {
+      tab.copy = tab.link.base === revision ? "edited" : "behind";
+      return;
+    }
+    tab.copy = "kept";
+    if (tab.link.base !== revision) {
+      tab.link.base = revision;
+      this.backend
+        .rebaseCopy(tab.id, revision)
+        .catch((error) => console.error("copy not rebased", error));
     }
   }
 
@@ -303,14 +537,24 @@ export class Workspace {
     const state = view
       ? text.update({ selection: { anchor: view.anchor, head: view.head } }).state
       : text;
-    return { id: buffer.id, title: titleOf(state.doc), state, view };
+    const tab: Tab = { id: buffer.id, title: titleOf(state.doc), state, view };
+    if (buffer.link) {
+      tab.link = { itemId: buffer.link.item.id, base: buffer.link.revision };
+      this.learn(buffer.link.item);
+      this.settle(tab);
+    }
+    return tab;
+  }
+
+  private info(tab: Tab): TabInfo {
+    const kept = tab.link && this.items.get(tab.link.itemId)?.item;
+    if (!kept || !tab.copy) return { id: tab.id, title: tab.title };
+    const { id, name, group, color } = kept;
+    return { id: tab.id, title: name, item: { id, name, group, color, state: tab.copy } };
   }
 
   private snapshot(): Tabs {
-    return {
-      tabs: this.tabs.map(({ id, title }) => ({ id, title })),
-      activeId: this.activeId,
-    };
+    return { tabs: this.tabs.map((tab) => this.info(tab)), activeId: this.activeId };
   }
 
   private publish(): void {

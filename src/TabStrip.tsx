@@ -50,6 +50,13 @@ export function TabStrip({ workspace }: { workspace: Workspace }) {
                 if (event.button === 1) void workspace.closeTab(tab.id);
               }}
             >
+              {tab.item && (
+                <span
+                  className="dot"
+                  data-color={tab.item.color ?? undefined}
+                  data-state={tab.item.state}
+                />
+              )}
               {tab.title || <span className="untitled">Untitled</span>}
             </button>
             <button

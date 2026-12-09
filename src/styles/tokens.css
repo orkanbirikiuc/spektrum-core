@@ -37,6 +37,12 @@
   --selection: light-dark(rgb(10 132 255 / 0.22), rgb(10 132 255 / 0.4));
   --border: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
   --shadow: 0 10px 30px rgb(0 0 0 / 0.22), 0 1px 3px rgb(0 0 0 / 0.12);
+  /* The colours a kept text can carry (src/kept.ts names them). */
+  --hue-blue: light-dark(#2f7de1, #62aefc);
+  --hue-green: light-dark(#2e9e5b, #5ecf8a);
+  --hue-amber: light-dark(#c98a12, #f0b955);
+  --hue-rose: light-dark(#d1496b, #ff7d9c);
+  --hue-violet: light-dark(#7a5bd6, #a892ff);
   --match: light-dark(rgb(255 204 0 / 0.35), rgb(255 214 10 / 0.28));
   --match-current: light-dark(rgb(255 149 0 / 0.55), rgb(255 159 10 / 0.6));
 }

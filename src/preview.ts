@@ -5,8 +5,9 @@
 //   ?scheme=dark        light or dark, whatever the system says
 //   ?tabs=12            how many open tabs
 //   ?title=A long line  the first line of the first tab
-//   ?show=find          find, switcher or settings, opened once the page is up
-//   ?q=deploy           typed into the find field or the switcher
+//   ?show=find          find, switcher, settings, library or keep, opened once the page is up
+//   ?q=deploy           typed into the find field, the switcher or the library
+//   ?copy=edited        the first tab is a working copy of a kept text: kept, edited or behind
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 const params = new URLSearchParams(location.search);
@@ -21,12 +22,58 @@ const TEXTS = [
 ];
 const title = params.get("title");
 if (title) TEXTS[0] = `${title}\n\n${TEXTS[0]}`;
+const REVIEW =
+  "Review {{target}} for correctness. Report only what you verified,\nwith the file and line for each finding.\n\n## Context\n\n{{context}}\n\n## Out of scope\n\nStyle, naming, and anything the linter already reports.";
+const ITEMS = [
+  [
+    "Environment: this Mac",
+    "Blocks",
+    "blue",
+    "You are working on macOS 27, Apple silicon. The shell is zsh.",
+  ],
+  [
+    "Conventions: commits and comments",
+    "Blocks",
+    "blue",
+    "Small commits straight to main. No comments unless needed.",
+  ],
+  ["Review request", "Templates", "amber", REVIEW],
+  [
+    "Handoff note",
+    "Templates",
+    "green",
+    "State of the work as of {{date}}: what is built, what is open.",
+  ],
+  [
+    "Environment: Windows PC",
+    "Blocks",
+    "blue",
+    "You are working on Windows 11 with WSL2 (Ubuntu).",
+  ],
+  ["Reading list", null, null, "Papers and posts to get through this month."],
+].map(([name, group, color, content], index) => ({
+  id: `i${index}`,
+  name: name ?? "",
+  group: group ?? null,
+  color: color ?? null,
+  content: content ?? "",
+  revision: 2,
+}));
+const firstLine = (text: string) => text.split("\n")[0] ?? "";
+
 const buffers = Array.from({ length: Number(params.get("tabs") ?? 3) }, (_, position) => ({
   id: `b${position}`,
   content: TEXTS[position % TEXTS.length] ?? "",
   position,
   view: null,
+  link: null as { item: (typeof ITEMS)[number]; revision: number } | null,
 }));
+const copy = params.get("copy");
+const review = ITEMS[2];
+if (copy && buffers[0] && review) {
+  buffers[0].content = copy === "kept" ? review.content : `${review.content}\n\nKeep it short.`;
+  buffers[0].link = { item: review, revision: copy === "behind" ? 1 : 2 };
+}
 const HOUR = 3_600_000;
 const closed = [
   { id: "c0", head: "Prompt for the migration", excerpt: null, closed_at: Date.now() - 2 * HOUR },
@@ -55,7 +102,60 @@ mockIPC(
         settings = String(args.settings);
         return null;
       case "create_buffer":
-        return { id: `n${Date.now()}`, content: "", position: buffers.length, view: null };
+        return {
+          id: `n${Date.now()}`,
+          content: "",
+          position: buffers.length,
+          view: null,
+          link: null,
+        };
+      case "find_items": {
+        const words = String(args.query ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(Boolean);
+        return ITEMS.filter((item) =>
+          words.every((word) =>
+            `${item.name} ${item.group} ${item.content}`.toLowerCase().includes(word),
+          ),
+        ).map(({ content, ...item }) => ({ ...item, excerpt: firstLine(content) }));
+      }
+      case "item":
+        return ITEMS.find((item) => item.id === args.id) ?? null;
+      case "item_groups":
+        return ["Blocks", "Templates"];
+      case "describe_item": {
+        const item = ITEMS.find((each) => each.id === args.id);
+        return Object.assign(item ?? {}, { name: args.name, group: args.group, color: args.color });
+      }
+      case "keep":
+        return {
+          outcome: "done",
+          item: {
+            ...ITEMS.find((each) => each.id === args.id),
+            content: args.content,
+            revision: 3,
+          },
+        };
+      case "keep_new":
+        return {
+          id: `k${Date.now()}`,
+          name: args.name,
+          content: args.content,
+          group: args.group,
+          color: null,
+          revision: 1,
+        };
+      case "open_item": {
+        const item = ITEMS.find((each) => each.id === args.id);
+        return {
+          id: `n${Date.now()}`,
+          content: item?.content ?? "",
+          position: buffers.length,
+          view: null,
+          link: item ? { item, revision: item.revision } : null,
+        };
+      }
       default:
         return null;
     }
@@ -92,6 +192,13 @@ setTimeout(() => {
       break;
     case "settings":
       press(",", "Comma");
+      break;
+    case "library":
+      press("k", "KeyK");
+      setTimeout(() => type(".switcher-query", query), 100);
+      break;
+    case "keep":
+      press("s", "KeyS");
       break;
   }
 }, 300);

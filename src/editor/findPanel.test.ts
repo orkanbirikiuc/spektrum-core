@@ -23,6 +23,8 @@ function open(doc: string) {
     goToTab: unused,
     switchTab: unused,
     openSettings: unused,
+    openLibrary: unused,
+    keep: unused,
     copyAndDismiss: unused,
     textSize: unused,
   };

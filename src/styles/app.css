@@ -154,7 +154,8 @@ button {
   border-radius: var(--radius);
 }
 
-.problem {
+.problem,
+.notice {
   flex: 0 1 auto;
   overflow: hidden;
   color: var(--danger);
@@ -162,6 +163,53 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* A word on what was just done. It goes by itself. */
+.notice {
+  color: var(--fg-muted);
+}
+
+/* The mark of a kept text, in its colour. On a tab it is a ring while the
+   working copy holds something the library does not. */
+.dot {
+  --dot: var(--fg-faint);
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+
+.dot[data-color="blue"] {
+  --dot: var(--hue-blue);
+}
+
+.dot[data-color="green"] {
+  --dot: var(--hue-green);
+}
+
+.dot[data-color="amber"] {
+  --dot: var(--hue-amber);
+}
+
+.dot[data-color="rose"] {
+  --dot: var(--hue-rose);
+}
+
+.dot[data-color="violet"] {
+  --dot: var(--hue-violet);
+}
+
+.dot[data-state="edited"],
+.dot[data-state="behind"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--dot);
+}
+
+.tab-select .dot {
+  margin-right: 6px;
 }
 
 .editor {
@@ -413,6 +461,11 @@ button {
   color: var(--fg-faint);
 }
 
+.text-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .text-button:hover:enabled {
   background: var(--bg-hover);
 }
@@ -475,4 +528,167 @@ button {
   margin: 0;
   color: var(--danger);
   font-size: var(--text-small);
+}
+
+/* The library lists kept texts the way the switcher lists tabs. */
+.library-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.library-row .dot {
+  margin-top: 6px;
+}
+
+.library-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.library-group {
+  flex: none;
+  color: var(--fg-faint);
+  font-size: var(--text-small);
+}
+
+.library-foot {
+  flex: none;
+  display: flex;
+  gap: var(--space-4);
+  overflow: hidden;
+  padding: 7px var(--space-3);
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+/* Keeping asks for a name, or what to do when the library has moved on. */
+.keep {
+  width: min(400px, 100%);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.keep,
+.keep form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.keep-field {
+  width: 250px;
+}
+
+.keep-note {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.keep-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.text-button.primary {
+  border-color: var(--accent);
+  color: var(--fg-strong);
+}
+
+/* Above the text while the tab in front is a working copy of a kept text. */
+.itembar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-small);
+}
+
+.itembar-dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius);
+}
+
+.itembar-dot .dot {
+  width: 10px;
+  height: 10px;
+}
+
+.itembar-name,
+.itembar-group {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itembar-name {
+  color: var(--fg-strong);
+  font-size: var(--text-size);
+  font-weight: 600;
+}
+
+.itembar-group {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg-muted);
+}
+
+.itembar-group[data-empty] {
+  border-style: dashed;
+  color: var(--fg-faint);
+}
+
+.itembar-dot:hover,
+.itembar-name:hover,
+.itembar-group:hover {
+  background: var(--bg-hover);
+}
+
+.itembar-field {
+  flex: 0 1 200px;
+  min-width: 0;
+  height: 22px;
+}
+
+.itembar-standing {
+  flex: 1 0 auto;
+  padding: 0 var(--space-2);
+  color: var(--fg-faint);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.itembar .find-action {
+  flex: none;
+  height: 22px;
+}
+
+kbd {
+  margin-right: var(--space-1);
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-hover);
+  color: var(--fg);
+  font: inherit;
 }

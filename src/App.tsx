@@ -2,21 +2,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Appearance, applyAppearance, DEFAULT, parseAppearance, resized } from "./appearance";
 import * as core from "./core";
 import { EditorHost } from "./EditorHost";
+import { ItemBar } from "./ItemBar";
+import { Keep } from "./Keep";
+import { Library } from "./Library";
 import { Settings } from "./Settings";
 import { Switcher } from "./Switcher";
 import { TabStrip } from "./TabStrip";
-import { Workspace } from "./workspace";
+import { type KeepAsk, Workspace } from "./workspace";
 
 // What floats over the editor, one at a time.
-type Overlay = "switcher" | "settings";
+type Overlay =
+  | { kind: "switcher" | "settings" | "library" }
+  // Keeping waits for a name or a choice.
+  | { kind: "keep"; ask: KeepAsk };
+
+// How long a word on what was just done stays in the title bar.
+const NOTICE_MS = 4000;
 
 export function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [problem, setProblem] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [overlay, setOverlay] = useState<Overlay>();
   const [appearance, setAppearance] = useState(DEFAULT);
   // The same two as above, for callbacks that outlive a render.
   const latest = useRef<{ workspace?: Workspace; appearance: Appearance }>({ appearance: DEFAULT });
+  const fading = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const show = useCallback((next: Appearance) => {
     latest.current.appearance = next;
@@ -35,6 +46,12 @@ export function App() {
     [show],
   );
 
+  const say = useCallback((message: string) => {
+    setNotice(message);
+    clearTimeout(fading.current);
+    fading.current = setTimeout(() => setNotice(undefined), NOTICE_MS);
+  }, []);
+
   useEffect(() => {
     let current = true;
     core.openSession().then(
@@ -43,8 +60,11 @@ export function App() {
         show(parseAppearance(session.settings));
         const opened = new Workspace(core, session, {
           onDismiss: core.hideWindow,
-          onSwitcher: () => setOverlay("switcher"),
-          onSettings: () => setOverlay("settings"),
+          onSwitcher: () => setOverlay({ kind: "switcher" }),
+          onSettings: () => setOverlay({ kind: "settings" }),
+          onLibrary: () => setOverlay({ kind: "library" }),
+          onKeep: (ask) => setOverlay({ kind: "keep", ask }),
+          onNotice: say,
           onCopy: (text) => navigator.clipboard.writeText(text),
           onTextSize: (step) => changeAppearance(resized(latest.current.appearance, step)),
           onProblem: setProblem,
@@ -57,9 +77,9 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [show, changeAppearance]);
+  }, [show, changeAppearance, say]);
 
-  useEffect(() => core.onSettingsRequested(() => setOverlay("settings")), []);
+  useEffect(() => core.onSettingsRequested(() => setOverlay({ kind: "settings" })), []);
 
   // The keyboard goes back to the editor, wherever the overlay leaves it.
   const closeOverlay = useCallback(() => {
@@ -71,13 +91,36 @@ export function App() {
     <div className="app">
       <header className="titlebar" data-tauri-drag-region>
         {workspace && <TabStrip workspace={workspace} />}
-        {problem && <span className="problem">{problem}</span>}
+        {problem ? (
+          <span className="problem">{problem}</span>
+        ) : (
+          notice && <span className="notice">{notice}</span>
+        )}
       </header>
+      {workspace && <ItemBar workspace={workspace} groups={core.itemGroups} />}
       {workspace && <EditorHost workspace={workspace} />}
-      {workspace && overlay === "switcher" && (
+      {workspace && overlay?.kind === "switcher" && (
         <Switcher workspace={workspace} onClose={closeOverlay} />
       )}
-      {overlay === "settings" && (
+      {workspace && overlay?.kind === "library" && (
+        <Library
+          find={core.findItems}
+          onInsert={(id, stay) => void workspace.insertItem(id, stay)}
+          onCopy={(id) => void workspace.copyItem(id)}
+          onOpen={(id) => void workspace.openItem(id)}
+          onClose={closeOverlay}
+        />
+      )}
+      {workspace && overlay?.kind === "keep" && (
+        <Keep
+          ask={overlay.ask}
+          groups={core.itemGroups}
+          onNew={(name, group, text, tab) => void workspace.keepNew(name, group, text, tab)}
+          onReplace={(tab) => void workspace.keepChanges(tab, true)}
+          onClose={closeOverlay}
+        />
+      )}
+      {overlay?.kind === "settings" && (
         <Settings
           read={core.summonShortcut}
           change={core.setSummonShortcut}

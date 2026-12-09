@@ -21,6 +21,10 @@ export type Commands = {
   // Opens the list of every tab, open and closed.
   switchTab: () => void;
   openSettings: () => void;
+  // Opens the library of kept texts.
+  openLibrary: () => void;
+  // Keeps the selection, the working copy or the whole tab in the library.
+  keep: () => void;
   // Copies the selection, or the whole text when nothing is selected, then dismisses.
   copyAndDismiss: (text: string) => void;
   // One step larger or smaller, or with no step back to the default size.
@@ -102,6 +106,8 @@ function appKeymap(commands: Commands): KeyBinding[] {
     { key: "Mod-Shift-t", run: run(commands.reopenTab) },
     { key: "Mod-p", run: run(commands.switchTab) },
     { key: "Mod-,", run: run(commands.openSettings) },
+    { key: "Mod-k", run: run(commands.openLibrary) },
+    { key: "Mod-s", run: run(commands.keep) },
     { key: "Mod-=", run: run(() => commands.textSize(1)) },
     { key: "Mod-+", run: run(() => commands.textSize(1)) },
     { key: "Mod--", run: run(() => commands.textSize(-1)) },

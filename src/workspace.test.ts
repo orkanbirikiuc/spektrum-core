@@ -2,29 +2,53 @@ import { undo } from "@codemirror/commands";
 import { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Buffer } from "./core";
-import { type Backend, titleOf, Workspace } from "./workspace";
+import type { Buffer, Item, Link } from "./core";
+import { type Backend, type KeepAsk, titleOf, Workspace } from "./workspace";
 
-type Saved = { active?: string; views?: Record<string, string> };
+// What a launch finds: the tab in front, cursors, the kept texts, and which
+// tabs are working copies of which.
+type Saved = {
+  active?: string;
+  views?: Record<string, string>;
+  items?: Item[];
+  links?: Record<string, Link>;
+};
+
+const kept = (id: string, content: string, revision = 1): Item => ({
+  id,
+  name: `Name of ${id}`,
+  content,
+  group: null,
+  color: null,
+  revision,
+});
 
 const viewAt = (anchor: number, head = anchor) =>
   JSON.stringify({ anchor, head, line: 0, offset: 0 });
 
 // A stand-in for the core that keeps buffers the way the store does.
-function fakeCore(texts: string[], views: Record<string, string> = {}) {
+function fakeCore(texts: string[], saved: Saved = {}) {
   let made = 0;
   const fresh = (position: number): Buffer => ({
     id: `new${++made}`,
     content: "",
     position,
     view: null,
+    link: null,
   });
   const open: Buffer[] = texts.map((content, position) => ({
     id: `b${position}`,
     content,
     position,
-    view: views[`b${position}`] ?? null,
+    view: saved.views?.[`b${position}`] ?? null,
+    link: saved.links?.[`b${position}`] ?? null,
   }));
+  const items = new Map((saved.items ?? []).map((item) => [item.id, { ...item }]));
+  const held = (id: string) => {
+    const item = items.get(id);
+    if (!item) throw new Error(`no kept text with id ${id}`);
+    return item;
+  };
   const closed: Buffer[] = [];
   const renumber = () => {
     open.forEach((buffer, position) => {
@@ -77,8 +101,50 @@ function fakeCore(texts: string[], views: Record<string, string> = {}) {
       if (buffer) buffer.view = view;
     }),
     setActive: vi.fn(async (_id: string) => {}),
+    item: vi.fn(async (id: string) => {
+      const item = items.get(id);
+      return item ? { ...item } : null;
+    }),
+    keepNew: vi.fn(
+      async (name: string, content: string, group: string | null, buffer: string | null) => {
+        const item: Item = { ...kept(`i${items.size + 1}`, content), name, group };
+        items.set(item.id, item);
+        const tab = open.find((candidate) => candidate.id === buffer);
+        if (tab) tab.link = { item: { ...item }, revision: 1 };
+        return { ...item };
+      },
+    ),
+    keep: vi.fn(async (id: string, content: string, base: number, _buffer: string | null) => {
+      const item = held(id);
+      if (item.revision !== base) return { outcome: "moved" as const, item: { ...item } };
+      if (item.content !== content) {
+        item.content = content;
+        item.revision += 1;
+      }
+      return { outcome: "done" as const, item: { ...item } };
+    }),
+    describeItem: vi.fn(
+      async (id: string, name: string, group: string | null, color: string | null) => ({
+        ...Object.assign(held(id), { name, group, color }),
+      }),
+    ),
+    removeItem: vi.fn(async (id: string) => {
+      items.delete(id);
+    }),
+    openItem: vi.fn(async (id: string) => {
+      const item = held(id);
+      const copy = open.find((buffer) => buffer.link?.item.id === id) ?? {
+        ...fresh(open.length),
+        content: item.content,
+        link: { item: { ...item }, revision: item.revision },
+      };
+      if (!open.includes(copy)) open.push(copy);
+      return { ...copy };
+    }),
+    rebaseCopy: vi.fn(async (_buffer: string, _revision: number) => {}),
+    itemUsed: vi.fn(async (_id: string) => {}),
   } satisfies Backend;
-  return { backend, open, closed };
+  return { backend, open, closed, items };
 }
 
 let unmount: (() => void) | undefined;
@@ -90,10 +156,12 @@ afterEach(() => {
 });
 
 function setup(texts: string[], saved: Saved = {}) {
-  const core = fakeCore(texts, saved.views);
+  const core = fakeCore(texts, saved);
   const onProblem = vi.fn();
   const onDismiss = vi.fn();
   const onCopy = vi.fn(async (_text: string) => {});
+  const onKeep = vi.fn((_ask: KeepAsk) => {});
+  const onNotice = vi.fn((_message: string) => {});
   const workspace = new Workspace(
     core.backend,
     {
@@ -105,6 +173,9 @@ function setup(texts: string[], saved: Saved = {}) {
       onDismiss,
       onSwitcher: () => {},
       onSettings: () => {},
+      onLibrary: () => {},
+      onKeep,
+      onNotice,
       onCopy,
       onTextSize: () => {},
       onProblem,
@@ -117,6 +188,8 @@ function setup(texts: string[], saved: Saved = {}) {
     view().dispatch({ changes: { from: end, insert: text }, userEvent: "input.type" });
   };
   const titles = () => workspace.getTabs().tabs.map((tab) => tab.title);
+  // How each tab stands to the library: undefined for a tab that is no working copy.
+  const copies = () => workspace.getTabs().tabs.map((tab) => tab.item?.state);
   const text = () => view().state.doc.toString();
   const cursor = () => {
     const { anchor, head } = view().state.selection.main;
@@ -132,6 +205,9 @@ function setup(texts: string[], saved: Saved = {}) {
     onProblem,
     onDismiss,
     onCopy,
+    onKeep,
+    onNotice,
+    copies,
     view,
     type,
     titles,
@@ -378,4 +454,279 @@ test("a copy that fails is reported and the window stays", async () => {
 
   expect(onDismiss).not.toHaveBeenCalled();
   expect(onProblem).toHaveBeenCalledWith("Not copied: denied");
+});
+
+test("a kept text goes in where the cursor is, in place of the selection", async () => {
+  const { workspace, core, view, text } = setup(["say hello to them"], {
+    items: [kept("i1", "everyone\nhere")],
+  });
+  view().dispatch({ selection: { anchor: 13, head: 17 } });
+
+  await workspace.insertItem("i1");
+
+  expect(text()).toBe("say hello to everyone\nhere");
+  expect(view().state.selection.main.head).toBe(26);
+  expect(core.backend.itemUsed).toHaveBeenCalledWith("i1");
+  expect(workspace.getTabs().tabs[0]?.item).toBeUndefined();
+});
+
+test("texts inserted to stay each end in a blank line, ready for the next", async () => {
+  const { workspace, text } = setup([""], {
+    items: [kept("i1", "first block\n"), kept("i2", "second block")],
+  });
+
+  await workspace.insertItem("i1", true);
+  await workspace.insertItem("i2", true);
+
+  expect(text()).toBe("first block\n\nsecond block\n\n");
+});
+
+test("a kept text that is gone by now is reported and nothing is inserted", async () => {
+  const { workspace, text, onProblem } = setup(["text"]);
+
+  await workspace.insertItem("gone");
+
+  expect(text()).toBe("text");
+  expect(onProblem).toHaveBeenCalledWith(
+    "Could not insert the text: Error: it is no longer in the library",
+  );
+});
+
+test("copying a kept text hides the window once it is on the clipboard", async () => {
+  const { workspace, onCopy, onDismiss, onProblem } = setup(["text"], {
+    items: [kept("i1", "kept words")],
+  });
+
+  await workspace.copyItem("i1");
+  expect(onCopy).toHaveBeenCalledWith("kept words");
+  expect(onDismiss).toHaveBeenCalledOnce();
+
+  onCopy.mockRejectedValueOnce("denied");
+  await workspace.copyItem("i1");
+  expect(onDismiss).toHaveBeenCalledOnce();
+  expect(onProblem).toHaveBeenCalledWith("Not copied: denied");
+});
+
+test("opening a kept text shows one working copy under its name", async () => {
+  const { workspace, core, titles, copies, text } = setup(["alpha"], {
+    items: [kept("i1", "kept words")],
+  });
+
+  await workspace.openItem("i1");
+  workspace.activate("b0");
+  await workspace.openItem("i1");
+
+  expect(titles()).toEqual(["alpha", "Name of i1"]);
+  expect(copies()).toEqual([undefined, "kept"]);
+  expect(workspace.getTabs().activeId).toBe("new1");
+  expect(text()).toBe("kept words");
+  expect(core.open).toHaveLength(2);
+});
+
+test("Mod+S on a plain tab asks for a name, and keeping makes it a working copy", async () => {
+  const { workspace, core, press, titles, copies, onKeep, onNotice } = setup(["# Draft\nbody"]);
+
+  press("s", 83, { ctrlKey: true });
+  expect(onKeep).toHaveBeenCalledWith({
+    kind: "name",
+    text: "# Draft\nbody",
+    suggested: "Draft",
+    group: null,
+    tab: "b0",
+  });
+
+  await workspace.keepNew("Review request", "Templates", "# Draft\nbody", "b0");
+
+  expect(core.items.get("i1")).toMatchObject({ content: "# Draft\nbody", group: "Templates" });
+  expect(titles()).toEqual(["Review request"]);
+  expect(copies()).toEqual(["kept"]);
+  expect(onNotice).toHaveBeenCalledWith("Kept as “Review request”");
+});
+
+test("Mod+S with a selection keeps only that and leaves the tab as it was", async () => {
+  const { workspace, view, press, titles, copies, onKeep } = setup(["intro\nthe part\noutro"]);
+  view().dispatch({ selection: { anchor: 6, head: 14 } });
+
+  press("s", 83, { ctrlKey: true });
+  expect(onKeep).toHaveBeenCalledWith({
+    kind: "name",
+    text: "the part",
+    suggested: "the part",
+    group: null,
+    tab: null,
+  });
+
+  await workspace.keepNew("Part", null, "the part", null);
+
+  expect(titles()).toEqual(["intro"]);
+  expect(copies()).toEqual([undefined]);
+});
+
+test("Mod+S on an empty tab keeps nothing", () => {
+  const { press, onKeep } = setup(["  \n"]);
+
+  press("s", 83, { ctrlKey: true });
+
+  expect(onKeep).not.toHaveBeenCalled();
+});
+
+test("typing in a working copy never changes the kept text until Mod+S", async () => {
+  const item = kept("i1", "kept words");
+  const { core, type, press, copies, onKeep, onNotice } = setup(["kept words"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+  expect(copies()).toEqual(["kept"]);
+
+  type(", and more");
+  await vi.waitFor(() => expect(core.backend.saveBuffer).toHaveBeenCalled());
+  expect(copies()).toEqual(["edited"]);
+  expect(core.items.get("i1")?.content).toBe("kept words");
+
+  press("s", 83, { ctrlKey: true });
+  await vi.waitFor(() => expect(copies()).toEqual(["kept"]));
+
+  expect(core.items.get("i1")).toMatchObject({ content: "kept words, and more", revision: 2 });
+  expect(core.backend.keep).toHaveBeenCalledWith("i1", "kept words, and more", 1, "b0");
+  expect(onKeep).not.toHaveBeenCalled();
+  expect(onNotice).toHaveBeenCalledWith("Kept “Name of i1”");
+});
+
+test("Mod+S on a working copy that holds the kept text only says so", () => {
+  const item = kept("i1", "kept words");
+  const { core, press, onNotice } = setup(["kept words"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+
+  press("s", 83, { ctrlKey: true });
+
+  expect(core.backend.keep).not.toHaveBeenCalled();
+  expect(onNotice).toHaveBeenCalledWith("“Name of i1” is already kept");
+});
+
+test("a copy of an earlier text asks before it replaces a later one", async () => {
+  const item = kept("i1", "the later text", 2);
+  const { workspace, core, press, copies, onKeep } = setup(["an edit of the first text"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+  expect(copies()).toEqual(["behind"]);
+
+  press("s", 83, { ctrlKey: true });
+  expect(onKeep).toHaveBeenCalledWith({
+    kind: "moved",
+    text: "an edit of the first text",
+    tab: "b0",
+    item,
+  });
+  expect(core.backend.keep).not.toHaveBeenCalled();
+
+  await workspace.keepChanges("b0", true);
+
+  expect(core.items.get("i1")).toMatchObject({ content: "an edit of the first text", revision: 3 });
+  expect(copies()).toEqual(["kept"]);
+});
+
+test("a keep the core refuses changes nothing and asks what to do", async () => {
+  const item = kept("i1", "kept words");
+  const { workspace, core, type, copies, onKeep } = setup(["kept words"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+  // The library moved on without this page hearing of it.
+  Object.assign(core.items.get("i1") ?? {}, { content: "kept elsewhere", revision: 2 });
+  type("!");
+
+  await workspace.keepChanges("b0");
+
+  expect(core.items.get("i1")?.content).toBe("kept elsewhere");
+  expect(copies()).toEqual(["behind"]);
+  expect(onKeep).toHaveBeenCalledWith({
+    kind: "moved",
+    text: "kept words!",
+    tab: "b0",
+    item: { ...item, content: "kept elsewhere", revision: 2 },
+  });
+});
+
+test("keeping in one working copy leaves an older copy of the same text behind", async () => {
+  const item = kept("i1", "kept words");
+  const { workspace, type, copies } = setup(["kept words", "kept words"], {
+    items: [item],
+    links: { b0: { item, revision: 1 }, b1: { item, revision: 1 } },
+  });
+  workspace.activate("b1");
+  type(" in the second");
+  workspace.activate("b0");
+  type(" in the first");
+
+  await workspace.keepChanges("b0");
+
+  expect(copies()).toEqual(["kept", "behind"]);
+});
+
+test("a copy left behind can take the library's text, and undo brings its own back", async () => {
+  const item = kept("i1", "the later text", 2);
+  const { workspace, core, view, text, copies } = setup(["an edit of the first text"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+
+  workspace.takeKept();
+
+  expect(text()).toBe("the later text");
+  expect(copies()).toEqual(["kept"]);
+  expect(core.backend.rebaseCopy).toHaveBeenCalledWith("b0", 2);
+
+  undo(view());
+  expect(text()).toBe("an edit of the first text");
+  expect(copies()).toEqual(["edited"]);
+});
+
+test("a kept text can be renamed, grouped and coloured from its working copy", async () => {
+  const item = kept("i1", "kept words");
+  const { workspace, core, titles } = setup(["kept words"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+
+  await workspace.describeItem("i1", { name: "Environment" });
+  await workspace.describeItem("i1", { group: "Blocks", color: "blue" });
+
+  expect(titles()).toEqual(["Environment"]);
+  expect(workspace.getTabs().tabs[0]?.item).toEqual({
+    id: "i1",
+    name: "Environment",
+    group: "Blocks",
+    color: "blue",
+    state: "kept",
+  });
+  expect(core.backend.describeItem).toHaveBeenLastCalledWith("i1", "Environment", "Blocks", "blue");
+});
+
+test("removing a kept text leaves its working copy as a plain tab with its text", async () => {
+  const item = kept("i1", "# Kept words\nmore");
+  const { workspace, core, titles, copies, text, onNotice } = setup(["# Kept words\nmore"], {
+    items: [item],
+    links: { b0: { item, revision: 1 } },
+  });
+
+  await workspace.removeItem("i1");
+
+  expect(core.items.has("i1")).toBe(false);
+  expect(titles()).toEqual(["Kept words"]);
+  expect(copies()).toEqual([undefined]);
+  expect(text()).toBe("# Kept words\nmore");
+  expect(onNotice).toHaveBeenCalledWith("Removed from the library. The text stays in this tab.");
+});
+
+test("the switcher finds a working copy by its item's name", () => {
+  const item = kept("i1", "kept words");
+  const { workspace } = setup(["alpha", "kept words"], {
+    items: [item],
+    links: { b1: { item, revision: 1 } },
+  });
+
+  expect(workspace.findOpen("name of")).toEqual([{ id: "b1", title: "Name of i1" }]);
 });
