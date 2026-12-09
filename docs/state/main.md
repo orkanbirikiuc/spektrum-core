@@ -134,7 +134,7 @@ Not reported on in detail, so unknown rather than confirmed: showing over a full
 - "The display in use" is taken as the display under the pointer. The display of the focused window is the alternative, if the pointer proves the wrong signal.
 - If the data folder or database cannot be opened, the app exits at startup with nothing shown to the owner on Windows.
 - Text typed in the last 250 ms before the process is killed is not saved. Quit from the tray cannot reach that window in practice, and installing an update hides the window first.
-- Quit does not close the database, so the write-ahead log is not folded into `spektrum.db` and was 1.9 MB beside a 4 kB main file on the Mac. SQLite reads it back on open. A copy of the data needs all three files.
+- Quit does not close the database, so the write-ahead log is not folded into `spektrum.db` at exit. SQLite folds it in by itself each time it reaches 1000 pages, the default the store leaves in place, and the file keeps that size: on the Mac on 2026-12-09 it was 4.1 MB, 1001 frames, folded in twice by its header, beside a 40 kB main file last written at 14:04, hours before the migration to schema 5. So the main file alone can be a schema behind. SQLite reads the log back on open. A copy of the data needs all three files.
 - The JS bundle is about 768 kB (259 kB gzipped), mostly language packages that `@codemirror/lang-markdown` brings in. It loads once from disk and is not on the show path.
 - Fenced code blocks are not highlighted by language.
 - App and tray icons are placeholders (`src-tauri/icons/source/`).
