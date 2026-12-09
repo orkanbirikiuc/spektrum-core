@@ -205,15 +205,23 @@ pub fn sync_status(store: State<'_, Store>) -> Reply<Status> {
 
 // Asks the server at `url` who it is, with this device's token, and ties the
 // library to it. With `merge`, also when it is another server than before.
-#[tauri::command(async)]
-pub fn sync_connect(
+// The network is waited for on a thread of its own, not on one that drives
+// the page's other requests.
+#[tauri::command]
+pub async fn sync_connect(
     app: AppHandle,
-    store: State<'_, Store>,
     url: String,
     token: String,
     merge: bool,
 ) -> Reply<Connected> {
-    let remote = Http::new(&url, &token, None).map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || connect(&app, &url, &token, merge))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn connect(app: &AppHandle, url: &str, token: &str, merge: bool) -> Reply<Connected> {
+    let store = app.state::<Store>();
+    let remote = Http::new(url, token, None).map_err(|error| error.to_string())?;
     let welcome = remote.welcome().map_err(|error| error.to_string())?;
     let before = reply(store.sync_instance())?;
     if !merge && before.is_some_and(|instance| instance != welcome.server.instance) {
@@ -226,7 +234,7 @@ pub fn sync_connect(
         device: welcome.device,
         limits: welcome.limits,
     }))?;
-    send(&app, Poke::Now);
+    send(app, Poke::Now);
     Ok(Connected::Connected {
         status: reply(status(&store))?,
     })

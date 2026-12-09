@@ -137,7 +137,7 @@ impl Http {
         request: RequestBuilder,
     ) -> Result<(Server, T), RemoteError> {
         let later = |error: reqwest::Error| RemoteError::Unreachable(plain(error));
-        let (status, body) = tauri::async_runtime::block_on(async {
+        let (status, body) = wait(async move {
             let response = request.send().await.map_err(later)?;
             let status = response.status();
             Ok::<_, RemoteError>((status, response.bytes().await.map_err(later)?))
@@ -168,6 +168,23 @@ impl Http {
             _ => RemoteError::Rejected(said),
         })
     }
+}
+
+// Runs a request on the async runtime and waits for it here. The caller may
+// itself be a thread of that runtime, as a command is, where `block_on`
+// panics, so the answer comes back over a channel.
+fn wait<T: Send + 'static>(
+    request: impl Future<Output = Result<T, RemoteError>> + Send + 'static,
+) -> Result<T, RemoteError> {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    tauri::async_runtime::spawn(async move {
+        let _ = sender.send(request.await);
+    });
+    receiver.recv().unwrap_or_else(|_| {
+        Err(RemoteError::Unreachable(
+            "the request was dropped".to_owned(),
+        ))
+    })
 }
 
 // A network error in a line, without the address it was for.
