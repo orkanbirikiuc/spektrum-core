@@ -21,8 +21,10 @@ cargo clippy --all-targets -- -D warnings
 step "rust tests"
 # With the server's repository beside this one, sync is also tested against the real server.
 if [ -d ../spektrum-server ] && command -v go > /dev/null; then
-  (cd ../spektrum-server && go build -o "$OLDPWD/target/spektrum-server" ./cmd/spektrum-server)
-  export SPEKTRUM_SERVER="$PWD/target/spektrum-server"
+  server="$PWD/target/spektrum-server"
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) server="$server.exe" ;; esac
+  (cd ../spektrum-server && go build -o "$server" ./cmd/spektrum-server)
+  export SPEKTRUM_SERVER="$server"
 fi
 cargo test
 

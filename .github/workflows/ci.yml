@@ -29,6 +29,10 @@ jobs:
           cache: npm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: npm ci
+      # With the server beside it, verify also runs sync against the real server.
+      - name: Fetch the server
+        shell: bash
+        run: git clone --depth 1 https://github.com/orkanbirikiuc/spektrum-server.git ../spektrum-server
       - name: Verify
         shell: bash
         run: scripts/verify
