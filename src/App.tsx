@@ -14,6 +14,7 @@ import { TabStrip } from "./TabStrip";
 import { titleFrom } from "./tabSearch";
 import { TaskBoard } from "./tasks/board";
 import { Tasks, type TasksCall } from "./tasks/Tasks";
+import { whenShown } from "./whenShown";
 import { type KeepAsk, Workspace } from "./workspace";
 
 // What floats over the editor, one at a time.
@@ -222,7 +223,12 @@ export function App() {
   // Sync changed the library under the tabs that are working copies.
   useEffect(() => {
     if (!workspace) return;
-    return core.onLibraryChanged(() => void workspace.refreshItems());
+    const { changed, stop } = whenShown(() => void workspace.refreshItems());
+    const unlisten = core.onLibraryChanged(changed);
+    return () => {
+      unlisten();
+      stop();
+    };
   }, [workspace]);
 
   useEffect(() => {

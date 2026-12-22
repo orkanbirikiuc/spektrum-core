@@ -1,4 +1,5 @@
 import type { Task, TaskChange, TaskView } from "../core";
+import { whenShown } from "../whenShown";
 import { dayOf, matches, parse, type Terms } from "./query";
 
 // The part of the core the board needs, so tests can stand in for it.
@@ -79,7 +80,12 @@ export class TaskBoard {
   // Reads everything, and again whenever sync brings something.
   start(): () => void {
     void this.read();
-    return this.api.onTasksChanged(() => void this.read());
+    const { changed, stop } = whenShown(() => void this.read());
+    const unlisten = this.api.onTasksChanged(changed);
+    return () => {
+      unlisten();
+      stop();
+    };
   }
 
   read(): Promise<void> {

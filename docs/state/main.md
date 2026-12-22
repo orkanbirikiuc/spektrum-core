@@ -5,9 +5,9 @@ Owns: the whole client app, until the work is large enough to split.
 ## Now
 The milestone, the library and its sync, has no item left in the plan, and its test was met on 2026-12-09 as far as one day can show: the owner's Mac and Windows PC both run 0.3.0, both are connected to the owner's server at `https://sync.spektrum.toys` (`docs/state/server.md`), and texts kept on each are on the other. Whether the milestone is done, and what follows it, is the owner's to say: the test also asks for daily use, which has only begun. The library went out as 0.2.0 and sync as 0.3.0, both on 2026-12-09 at the owner's word. Versions 0.1.1, 0.1.2, 0.2.0 and 0.3.0 are public GitHub Releases, each cut at the owner's word. 
 
-The tasks, the tab layouts and the owner's own shortcuts were tagged as 0.4.0 on 2026-12-22 at the owner's word, given from another device before they had tried them. The release run is 51014531603. It carries the store to schema 6, so 0.3.0 can no longer open the data after it. A checked copy of the installed Mac app's database from before is in `before-tasks/` beside it. No copy was made on the Windows PC.
+The tasks, the tab layouts and the owner's own shortcuts went out as 0.4.0 on 2026-12-22 at the owner's word, given from another device before they had tried them (run 51014531603, and the updater's address serves it for both systems). It carries the store to schema 6, so 0.3.0 can no longer open the data after it. A checked copy of the installed Mac app's database from before is in `before-tasks/` beside it. No copy was made on the Windows PC.
 
-Unreleased on `main`: agents on the tasks, and comments. At the owner's word that day to move on to the next milestone, the plan now names it. They will give their opinions later.
+Unreleased on `main`: agents on the tasks, comments, and a mend for 0.4.0: there, tasks or kept texts that arrive by sync while the window is hidden, and are drawn, keep the app at a small steady CPU cost until the window is next shown. At the owner's word that day to move on to the next milestone, the plan now names it. They will give their opinions later.
 
 - Stack: Tauri 2.13, React 19, TypeScript 7, Vite 8, CodeMirror 6 with `@codemirror/search`, Biome, Vitest, rusqlite with bundled SQLite, `tauri-plugin-updater` 2.14, `auto-launch` 0.6. npm. A Cargo workspace at the root so `cargo check` runs from there. Tauri 3 is in alpha and not used.
 - Checks: `scripts/verify` passed on the Mac at handoff, 2026-12-09, on the code of 0.3.0 (114 frontend tests, 86 Rust tests), with sync tested against the real server. CI passed on macOS and Windows at the release commit (run 48328929258), and the 0.3.0 release ran verify on both again. CI (`.github/workflows/ci.yml`) runs verify on macOS and Windows, bundles unsigned, and uploads the Windows installer and exe as the artifact `spektrum-windows`. Pushes that touch only docs do not start it. `scripts/check-windows` lints the Windows build from the Mac.
@@ -105,6 +105,8 @@ Seen working, and by whom:
 - Saving on the Mac: the copy that ran from 2026-12-03 wrote to its database on 2026-12-08 when the owner used it again.
 - Not reported on: the tab in front and the scroll after a relaunch with many tabs, and the window frame on Windows across displays of different scales.
 
+Measured by this scope on 2026-12-22 in the hidden dev build on the Mac: 0.00 s of CPU in 24 s with the agents' watch and without it. When the page was drawn again while hidden, WebKit's display timer kept running, at about 1.8% of a core, until the window was next shown. `src/whenShown.ts` now holds a refresh from sync or an agent until then, and the cost after an agent's write is back to zero. Anything else that draws while the window is hidden would do the same. A page reload does too, which happens only in development.
+
 Measurements, release builds, the owner's own key presses:
 - Windows PC, 20 shows: native window shown in 13.6 ms median (7.8 to 20.4), first frame in 24.6 ms median (14.4 to 56.0).
 - Mac (Apple silicon, macOS 27), 4 shows: native window shown in 7.8 ms median (7.1 to 34.2), first frame in 131 ms median (100 to 137).
@@ -113,7 +115,6 @@ Measurements, release builds, the owner's own key presses:
 Not reported on in detail, so unknown rather than confirmed: showing over a full-screen app, a second display on the Mac (the owner has none there), Windows virtual desktops, and whether Alt+Shift+Space disturbs input-language switching on Windows with two languages installed.
 
 ## Leftovers
-- The look every two seconds at whether another process wrote has not been measured against the idle figures above.
 - An agent's change of a task's state is not recorded as the agent's unless it comments.
 - `scripts/preview` passes Vite's `--bypass-lock`, since Vite refuses a second server in one project while the dev build runs.
 - The tasks page reads every task ever kept, done ones too, and there is no retention rule.
