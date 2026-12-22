@@ -1,8 +1,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import type { Appearance } from "./appearance";
 import type { Summon } from "./core";
+import { bindingsFrom } from "./keys";
+import { DEFAULT_PREFS, type Prefs } from "./prefs";
 import { Settings } from "./Settings";
 import type { SyncApi } from "./SyncSettings";
 
@@ -46,9 +47,9 @@ async function open(
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   // The panel shows what it is given, as the app does: a change comes back as a prop.
-  let appearance: Appearance = { font: "mono", size: 13 };
-  const onAppearance = vi.fn((next: Appearance) => {
-    appearance = next;
+  let prefs: Prefs = DEFAULT_PREFS;
+  const onPrefs = vi.fn((next: Prefs) => {
+    prefs = next;
     render();
   });
   const render = () =>
@@ -56,8 +57,9 @@ async function open(
       <Settings
         read={read}
         change={onChange}
-        appearance={appearance}
-        onAppearance={onAppearance}
+        prefs={prefs}
+        onPrefs={onPrefs}
+        bindings={bindingsFrom(prefs.keys)}
         sync={SYNC}
         onClose={onClose}
       />,
@@ -83,11 +85,13 @@ async function open(
       field().dispatchEvent(new Event("input", { bubbles: true }));
     });
   const pressed = () =>
-    [...host.querySelectorAll(".segment[aria-pressed=true]")].map((b) => b.textContent);
+    [...(host.querySelector(".segments")?.querySelectorAll("[aria-pressed=true]") ?? [])].map(
+      (b) => b.textContent,
+    );
   return {
     onChange,
     onClose,
-    onAppearance,
+    onPrefs,
     host,
     press,
     chord,
@@ -155,24 +159,24 @@ test("Escape leaves recording first, then closes, and Enter starts recording", a
 });
 
 test("a font is picked from the three families or named, and the change is handed on at once", async () => {
-  const { onAppearance, click, type, field, pressed } = await open();
+  const { onPrefs, click, type, field, pressed } = await open();
   expect(pressed()).toEqual(["Mono"]);
 
   await click("Serif");
-  expect(onAppearance).toHaveBeenLastCalledWith({ font: "serif", size: 13 });
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, font: "serif" });
   expect(pressed()).toEqual(["Serif"]);
 
   await type('JetBrains Mono";');
-  expect(onAppearance).toHaveBeenLastCalledWith({ font: "JetBrains Mono", size: 13 });
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, font: "JetBrains Mono" });
   expect(field().value).toBe("JetBrains Mono");
   expect(pressed()).toEqual([]);
 
   await type("");
-  expect(onAppearance).toHaveBeenLastCalledWith({ font: "mono", size: 13 });
+  expect(onPrefs).toHaveBeenLastCalledWith(DEFAULT_PREFS);
 });
 
 test("the size steps by one and stops at its bounds", async () => {
-  const { onAppearance, click, size, host } = await open();
+  const { onPrefs, click, size, host } = await open();
 
   await click("Larger text");
   await click("Larger text");
@@ -180,7 +184,7 @@ test("the size steps by one and stops at its bounds", async () => {
   for (let step = 0; step < 10; step++) await click("Smaller text");
 
   expect(size()).toBe("10");
-  expect(onAppearance).toHaveBeenLastCalledWith({ font: "mono", size: 10 });
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, size: 10 });
   expect(host.querySelector<HTMLButtonElement>("[aria-label='Smaller text']")?.disabled).toBe(true);
 });
 
@@ -211,4 +215,34 @@ test("the sync section opens beside the general one, and Enter there records no 
 
   await click("General");
   expect(chord()).toBe("Alt+Shift+Space");
+});
+
+test("a shortcut is changed, refused when another command has it, and set back", async () => {
+  const { host, press, click, onPrefs } = await open();
+  const row = () => host.querySelector("[data-command=library]") as HTMLElement;
+  const chord = () => row().querySelector(".chord") as HTMLButtonElement;
+  await click("Shortcuts");
+  expect(chord().textContent).toBe("Ctrl+K");
+
+  await act(async () => chord().click());
+  await press({ key: "p", code: "KeyP", ctrlKey: true });
+  expect(host.querySelector(".settings-problem")?.textContent).toContain("Find a tab");
+  expect(onPrefs).not.toHaveBeenCalled();
+
+  await act(async () => chord().click());
+  await press({ key: "l", code: "KeyL", ctrlKey: true });
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, keys: { library: "Mod+L" } });
+  expect(chord().textContent).toBe("Ctrl+L");
+
+  await click("Default");
+  expect(onPrefs).toHaveBeenLastCalledWith(DEFAULT_PREFS);
+});
+
+test("the tabs are laid out as picked, and only the recent ones have a number", async () => {
+  const { host, click, onPrefs } = await open();
+  await click("More tabs");
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, tabLimit: 7 });
+  await click("Lines");
+  expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, tabLimit: 7, tabs: "lines" });
+  expect(host.querySelector("[aria-label='More tabs']")).toBeNull();
 });

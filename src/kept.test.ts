@@ -14,6 +14,6 @@ test("the colours go round, through none", () => {
 });
 
 test("the keys read as each system writes them", () => {
-  expect(keyNames(true)).toMatchObject({ copy: "⌘↵", open: "⌥↵", keep: "⌘S" });
-  expect(keyNames(false)).toMatchObject({ copy: "Ctrl+Enter", open: "Alt+Enter", keep: "Ctrl+S" });
+  expect(keyNames(true)).toMatchObject({ copy: "⌘↵", open: "⌥↵" });
+  expect(keyNames(false)).toMatchObject({ copy: "Ctrl+Enter", open: "Alt+Enter" });
 });

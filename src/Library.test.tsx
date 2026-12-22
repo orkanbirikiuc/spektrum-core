@@ -31,7 +31,7 @@ async function open(kept: Found[] = KEPT) {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => {
-    root?.render(<Library find={find} {...actions} />);
+    root?.render(<Library find={find} keepKey="⌘S" {...actions} />);
   });
 
   const field = host.querySelector("input") as HTMLInputElement;
@@ -119,13 +119,12 @@ test("an empty library says how a text is kept", async () => {
   expect(host.querySelector(".library-foot")).toBeNull();
 });
 
-test("Escape and Mod+K close it", async () => {
+test("Escape closes it", async () => {
   const { onClose, press } = await open();
 
   await press("Escape");
-  await press("k", { ctrlKey: true });
 
-  expect(onClose).toHaveBeenCalledTimes(2);
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test("a press on a row inserts it", async () => {

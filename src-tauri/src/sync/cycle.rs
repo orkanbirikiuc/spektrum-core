@@ -1,6 +1,9 @@
 // One round with the server. docs/protocol.md, "The cycle".
 
-use super::{Change, Limits, Remote, RemoteError, state::ITEMS};
+use super::{
+    Change, Limits, Remote, RemoteError,
+    state::{Collection, Touched},
+};
 use crate::store::{self, Store};
 
 // How many heads are asked for at once.
@@ -18,8 +21,8 @@ pub enum Failure {
 }
 
 pub struct Round {
-    // The library changed by what the server sent.
-    pub touched: bool,
+    // What changed by what the server sent.
+    pub touched: Touched,
     pub failure: Option<Failure>,
 }
 
@@ -34,7 +37,7 @@ pub fn cycle_by(
     limits: &Limits,
     page: usize,
 ) -> Round {
-    let mut touched = false;
+    let mut touched = Touched::default();
     let failure = run(store, remote, device, limits, page, &mut touched).err();
     Round { touched, failure }
 }
@@ -45,9 +48,9 @@ fn run(
     device: &str,
     limits: &Limits,
     page: usize,
-    touched: &mut bool,
+    touched: &mut Touched,
 ) -> Result<(), Failure> {
-    *touched |= store.sync_reconsider(device)?;
+    *touched = store.sync_reconsider(device)?;
 
     // A push that was never answered is settled before the feed is read, or
     // the device would meet its own change as if it were someone else's.
@@ -56,20 +59,23 @@ fn run(
     let mut unread = None;
     for _ in 0..ROUNDS {
         unread = None;
-        loop {
-            match remote.pull(ITEMS, store.sync_cursor()?, page) {
-                Ok(heads) => {
-                    *touched |= store.sync_apply(&heads, device)?;
-                    if !heads.more {
-                        break;
+        'feeds: for collection in Collection::ALL {
+            loop {
+                match remote.pull(collection.name(), store.sync_cursor(collection)?, page) {
+                    Ok(heads) => {
+                        let changed = store.sync_apply(collection, &heads, device)?;
+                        touched.note(collection, changed);
+                        if !heads.more {
+                            break;
+                        }
                     }
+                    // The check on a push's parent keeps it safe without the pull.
+                    Err(RemoteError::Unreachable(error)) => {
+                        unread = Some(RemoteError::Unreachable(error));
+                        break 'feeds;
+                    }
+                    Err(error) => return Err(error.into()),
                 }
-                // The check on a push's parent keeps it safe without the pull.
-                Err(RemoteError::Unreachable(error)) => {
-                    unread = Some(RemoteError::Unreachable(error));
-                    break;
-                }
-                Err(error) => return Err(error.into()),
             }
         }
         let changed = store.sync_changed(limits)?;
@@ -338,7 +344,7 @@ mod tests {
                 self.name,
                 round.failure
             );
-            round.touched
+            round.touched.library
         }
 
         fn keep(&self, name: &str, text: &str) -> String {
@@ -673,10 +679,11 @@ mod tests {
 
         let round = cycle_by(&pc.store, &pc.line, "PC", &LIMITS, 3);
 
-        assert!(round.failure.is_none() && round.touched);
+        assert!(round.failure.is_none() && round.touched.library);
         assert_eq!(pc.library().len(), 7);
-        assert_eq!(pc.line.pulls.get(), 3);
-        assert_eq!(pc.store.sync_cursor().unwrap(), 7);
+        // Three pages of texts, and one empty page of each other collection.
+        assert_eq!(pc.line.pulls.get(), 3 + Collection::ALL.len() - 1);
+        assert_eq!(pc.store.sync_cursor(Collection::Items).unwrap(), 7);
     }
 
     #[test]
@@ -730,7 +737,7 @@ mod tests {
     ) -> Change {
         Change {
             seq: 0,
-            collection: ITEMS.into(),
+            collection: "items".into(),
             id: id.into(),
             change: change.into(),
             parent: parent.map(str::to_owned),
@@ -779,7 +786,7 @@ mod tests {
         let mac = device(&server, "Mac");
         server.accept(Change {
             seq: 0,
-            collection: ITEMS.into(),
+            collection: "items".into(),
             id: "from-a-later-client".into(),
             change: "c1".into(),
             parent: None,

@@ -3,7 +3,7 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Buffer, Closed, Item, Kept, Session } from "./core";
 import { type Autosave, createAutosave } from "./editor/autosave";
 import { editorExtensions } from "./editor/extensions";
-import { parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
+import { parseSeen, parseView, readView, scrollTo, type ViewState } from "./editor/viewState";
 import { type Entry, fold, matchTab, titleFrom } from "./tabSearch";
 
 // How a working copy stands to its kept text: the same, changed here, or
@@ -12,7 +12,9 @@ export type CopyState = "kept" | "edited" | "behind";
 export type TabItem = Pick<Item, "id" | "name" | "group" | "color"> & { state: CopyState };
 // A tab that is a working copy shows its item's name and carries `item`.
 export type TabInfo = { id: string; title: string; item?: TabItem };
-export type Tabs = { tabs: readonly TabInfo[]; activeId: string };
+// `shown` names the tabs the strip has room for, in its order. The keys that
+// step through the tabs or go to one by its place go by it.
+export type Tabs = { tabs: readonly TabInfo[]; activeId: string; shown: readonly string[] };
 
 // What keeping needs from the owner first: a name for a new text, or a choice
 // when the library holds a later text than the copy was taken from. `tab` is
@@ -52,18 +54,14 @@ export type Backend = {
 
 type Hooks = {
   onDismiss: () => void;
-  // The keyboard asked for the list of every tab, the settings, or the library.
-  onSwitcher: () => void;
-  onSettings: () => void;
-  onLibrary: () => void;
+  // A tab was asked for, so the text must be in sight.
+  onText: () => void;
   // Keeping waits for a name or a choice.
   onKeep: (ask: KeepAsk) => void;
   // A word on what was just done, to show for a moment.
   onNotice: (message: string) => void;
   // Puts text on the clipboard.
   onCopy: (text: string) => Promise<void>;
-  // The keyboard asked for larger or smaller text, or with no step the default size.
-  onTextSize: (step: number) => void;
   // A message while something is wrong, undefined once it is right again.
   onProblem: (message: string | undefined) => void;
 };
@@ -77,6 +75,8 @@ type Tab = {
   state: EditorState;
   // Cursor and scroll as last seen: restored from the core, or stashed.
   view?: ViewState;
+  // When it was last in front, for the tabs a short strip shows.
+  seen: number;
   // Set on a working copy: its item, and the revision the copy was taken from.
   link?: { itemId: string; base: number };
   copy?: CopyState;
@@ -95,6 +95,9 @@ export class Workspace {
   private readonly items = new Map<string, { item: Item; text: Text }>();
   private activeId: string;
   private view: EditorView | undefined;
+  private room: number | undefined;
+  // Set while something stands in front of the text and has the keyboard.
+  elsewhere: (() => void) | undefined;
   private current: Tabs;
   private readonly listeners = new Set<() => void>();
   private readonly autosave: Autosave;
@@ -108,21 +111,7 @@ export class Workspace {
     this.backend = backend;
     this.hooks = hooks;
     this.extensions = [
-      editorExtensions({
-        dismiss: hooks.onDismiss,
-        newTab: () => this.newTab(),
-        closeTab: () => this.closeTab(),
-        reopenTab: () => this.reopenTab(),
-        nextTab: () => this.step(1),
-        previousTab: () => this.step(-1),
-        goToTab: (index) => this.goTo(index),
-        switchTab: hooks.onSwitcher,
-        openSettings: hooks.onSettings,
-        openLibrary: hooks.onLibrary,
-        keep: () => this.keep(),
-        copyAndDismiss: (text) => this.copyAndDismiss(text),
-        textSize: hooks.onTextSize,
-      }),
+      editorExtensions(hooks.onDismiss),
       EditorView.updateListener.of((update) => this.onUpdate(update)),
     ];
     this.autosave = createAutosave({
@@ -142,6 +131,7 @@ export class Workspace {
     const front = this.tabs.find((tab) => tab.id === session.active) ?? this.tabs[0];
     if (!front) throw new Error("the core returned no open buffer");
     this.activeId = front.id;
+    this.see(front);
     this.current = this.snapshot();
   }
 
@@ -159,7 +149,7 @@ export class Workspace {
     this.restoreScroll();
     view.focus();
 
-    const focus = () => view.focus();
+    const focus = () => this.focus();
     const save = () => {
       void this.autosave.flush();
       void this.viewSave.flush();
@@ -180,6 +170,7 @@ export class Workspace {
   }
 
   activate(id: string): void {
+    this.hooks.onText();
     if (id === this.activeId || !this.tabs.some((tab) => tab.id === id)) return;
     this.stash();
     this.show(id);
@@ -201,15 +192,51 @@ export class Workspace {
       // The core decides from the saved text whether there is anything to keep.
       await this.autosave.flush();
       await this.viewSave.flush();
+      const shown = this.shown();
       const replacement = await this.backend.closeBuffer(id);
 
       this.tabs.splice(index, 1);
       if (replacement) this.tabs.push(this.toTab(replacement));
       if (id === this.activeId) {
-        const neighbour = this.tabs[Math.min(index, this.tabs.length - 1)];
+        // The next tab in sight comes to the front, or the one before it.
+        const at = shown.findIndex((tab) => tab.id === id);
+        const beside = shown[at + 1] ?? shown[at - 1];
+        const neighbour = beside ?? this.tabs[Math.min(index, this.tabs.length - 1)];
         if (neighbour) this.show(neighbour.id);
       } else {
         this.publish();
+      }
+    });
+  }
+
+  // How many tabs the strip has room for, undefined for all of them.
+  setRoom(room: number | undefined): void {
+    if (room === this.room) return;
+    this.room = room;
+    this.publish();
+  }
+
+  // Closes every tab the strip has no room for. Their text stays, as with any close.
+  closeHidden(): Promise<void> {
+    return this.run("Could not close the tabs", async () => {
+      const shown = new Set(this.shown().map((tab) => tab.id));
+      const hidden = this.tabs.filter((tab) => !shown.has(tab.id));
+      await this.autosave.flush();
+      await this.viewSave.flush();
+      let closed = 0;
+      try {
+        for (const tab of hidden) {
+          await this.backend.closeBuffer(tab.id);
+          this.tabs.splice(this.tabs.indexOf(tab), 1);
+          closed += 1;
+        }
+      } finally {
+        this.publish();
+      }
+      if (closed > 0) {
+        this.hooks.onNotice(
+          `Closed ${closed} ${closed === 1 ? "tab" : "tabs"}. Their text is kept.`,
+        );
       }
     });
   }
@@ -226,7 +253,22 @@ export class Workspace {
   }
 
   focus(): void {
+    if (this.elsewhere) this.elsewhere();
+    else this.view?.focus();
+  }
+
+  // Text from outside the library, where the cursor is.
+  insertText(text: string): void {
+    this.hooks.onText();
+    this.insert(text);
     this.view?.focus();
+  }
+
+  // What is selected, or nothing.
+  selection(): string {
+    const { state } = this.view ?? this.active();
+    const { from, to } = state.selection.main;
+    return state.sliceDoc(from, to);
   }
 
   // A kept text goes into the tab in front, where the cursor is. With `stay`
@@ -378,9 +420,11 @@ export class Workspace {
     this.view?.requestMeasure();
   }
 
-  // The window goes only once the text is on the clipboard, so a copy that
-  // failed is not mistaken for one that worked.
-  private copyAndDismiss(text: string): void {
+  // Copies the selection, or the whole text when nothing is selected. The
+  // window goes only once it is on the clipboard, so a copy that failed is not
+  // mistaken for one that worked.
+  copyAndDismiss(): void {
+    const text = this.selection() || (this.docOf(this.activeId)?.toString() ?? "");
     this.hooks.onCopy(text).then(
       () => this.hooks.onDismiss(),
       (error) => this.hooks.onProblem(`Not copied: ${error}`),
@@ -411,14 +455,35 @@ export class Workspace {
     });
   }
 
-  private step(by: number): void {
-    const index = this.tabs.findIndex((tab) => tab.id === this.activeId);
-    this.goTo((index + by + this.tabs.length) % this.tabs.length);
+  // The next tab in the strip, or with -1 the one before, round the ends.
+  step(by: number): void {
+    const shown = this.shown();
+    const index = shown.findIndex((tab) => tab.id === this.activeId);
+    this.goTo((index + by + shown.length) % shown.length);
   }
 
-  private goTo(index: number): void {
-    const tab = this.tabs[Math.min(index, this.tabs.length - 1)];
+  // The tab at a place in the strip, from 0. Past the end means the last.
+  goTo(index: number): void {
+    const shown = this.shown();
+    const tab = shown[Math.min(index, shown.length - 1)];
     if (tab) this.activate(tab.id);
+  }
+
+  // The tabs the strip has room for: those last in front, in strip order. Of
+  // tabs never seen since that is remembered, the later ones.
+  private shown(): Tab[] {
+    if (this.room === undefined || this.tabs.length <= this.room) return [...this.tabs];
+    const latest = this.tabs
+      .map((tab, index) => ({ tab, index }))
+      .sort((a, b) => b.tab.seen - a.tab.seen || b.index - a.index)
+      .slice(0, Math.max(1, this.room))
+      .map(({ tab }) => tab);
+    return this.tabs.filter((tab) => latest.includes(tab));
+  }
+
+  // Later than any other tab, whatever the clock says.
+  private see(tab: Tab): void {
+    tab.seen = Math.max(Date.now(), ...this.tabs.map((each) => each.seen + 1));
   }
 
   private run(failure: string, operation: () => Promise<void>): Promise<void> {
@@ -446,6 +511,7 @@ export class Workspace {
   private insert(text: string): void {
     const view = this.view;
     if (!view) return;
+    this.hooks.onText();
     view.dispatch({
       ...view.state.replaceSelection(text),
       scrollIntoView: true,
@@ -514,7 +580,10 @@ export class Workspace {
   }
 
   private show(id: string): void {
+    this.hooks.onText();
     this.activeId = id;
+    this.see(this.active());
+    this.viewSave.markDirty(id);
     this.view?.setState(this.active().state);
     this.restoreScroll();
     this.view?.focus();
@@ -542,11 +611,9 @@ export class Workspace {
   }
 
   private viewOf(id: string): string | undefined {
-    const view =
-      id === this.activeId && this.view
-        ? readView(this.view)
-        : this.tabs.find((tab) => tab.id === id)?.view;
-    return view && JSON.stringify(view);
+    const tab = this.tabs.find((candidate) => candidate.id === id);
+    const view = id === this.activeId && this.view ? readView(this.view) : tab?.view;
+    return view && JSON.stringify({ ...view, seen: tab?.seen });
   }
 
   private toTab(buffer: Buffer): Tab {
@@ -555,7 +622,8 @@ export class Workspace {
     const state = view
       ? text.update({ selection: { anchor: view.anchor, head: view.head } }).state
       : text;
-    const tab: Tab = { id: buffer.id, title: titleOf(state.doc), state, view };
+    const tab: Tab = { id: buffer.id, title: titleOf(state.doc), state, view, seen: 0 };
+    tab.seen = parseSeen(buffer.view);
     if (buffer.link) {
       tab.link = { itemId: buffer.link.item.id, base: buffer.link.revision };
       this.learn(buffer.link.item);
@@ -572,7 +640,11 @@ export class Workspace {
   }
 
   private snapshot(): Tabs {
-    return { tabs: this.tabs.map((tab) => this.info(tab)), activeId: this.activeId };
+    return {
+      tabs: this.tabs.map((tab) => this.info(tab)),
+      activeId: this.activeId,
+      shown: this.shown().map((tab) => tab.id),
+    };
   }
 
   private publish(): void {

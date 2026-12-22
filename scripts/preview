@@ -25,16 +25,32 @@ done
 shot() {
   local name="$1" query="$2"
   for scheme in light dark; do
-    "$chrome" --headless=new --user-data-dir="$profile" --hide-scrollbars \
-      --window-size=720,480 --force-device-scale-factor=2 --virtual-time-budget=3000 \
-      --screenshot="$out/$name-$scheme.png" \
-      "http://localhost:1421/preview.html?scheme=$scheme&$query" > /dev/null 2>&1
-    echo "$out/$name-$scheme.png"
+    (
+      "$chrome" --headless=new --user-data-dir="$profile/$name-$scheme" --hide-scrollbars \
+        --window-size=720,480 --force-device-scale-factor=2 --virtual-time-budget=3000 \
+        --screenshot="$out/$name-$scheme.png" \
+        "http://localhost:1421/preview.html?scheme=$scheme&$query" > /dev/null 2>&1
+      echo "$out/$name-$scheme.png"
+    ) &
+    shots+=($!)
   done
+  # Four at a time: two pages, each light and dark.
+  if [ "${#shots[@]}" -ge 4 ]; then
+    wait "${shots[@]}"
+    shots=()
+  fi
 }
+shots=()
 
 shot editor "tabs=3"
 shot tabs "tabs=14"
+shot tabs-lines "tabs=14&layout=lines"
+shot tabs-scroll "tabs=14&layout=scroll"
+shot tasks-side "tabs=9&panel=side"
+shot tasks-page "tabs=3&panel=page"
+shot tasks-view "tabs=3&panel=side&view=work"
+shot tasks-edit "tabs=3&panel=side&show=edit"
+shot settings-keys "show=keys"
 shot long-title "tabs=2&title=A%20first%20line%20that%20goes%20on%20well%20past%20the%20width%20of%20its%20tab"
 shot find "show=find&q=deploy"
 shot switcher "show=switcher"
@@ -51,3 +67,4 @@ shot sync-tied "show=sync&sync=tied"
 shot sync-failing "show=sync&sync=failing"
 shot sync-restored "show=sync&sync=restored"
 shot serif-16 "settings=%7B%22font%22%3A%22serif%22%2C%22size%22%3A16%7D&show=find&q=deploy"
+if [ "${#shots[@]}" -gt 0 ]; then wait "${shots[@]}"; fi

@@ -144,8 +144,8 @@ test("texts that wait are counted", async () => {
 
   expect(notes()).toEqual([
     "Synced just now",
-    "1 text was changed by a newer spektrum and waits for this copy to be updated.",
-    "2 texts are too large for the server and stay on this device.",
+    "1 entry was changed by a newer spektrum and waits for this copy to be updated.",
+    "2 entries are too large for the server and stay on this device.",
   ]);
 });
 

@@ -12,25 +12,9 @@ afterEach(() => {
 });
 
 function open(doc: string) {
-  const unused = () => {};
-  const commands = {
-    dismiss: unused,
-    newTab: unused,
-    closeTab: unused,
-    reopenTab: unused,
-    nextTab: unused,
-    previousTab: unused,
-    goToTab: unused,
-    switchTab: unused,
-    openSettings: unused,
-    openLibrary: unused,
-    keep: unused,
-    copyAndDismiss: unused,
-    textSize: unused,
-  };
   const editor = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, extensions: editorExtensions(commands) }),
+    state: EditorState.create({ doc, extensions: editorExtensions(() => {}) }),
   });
   view = editor;
   openSearchPanel(editor);

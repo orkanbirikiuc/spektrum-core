@@ -1,7 +1,7 @@
 // What the device keeps for sync, and how a change from the server meets the
 // library. docs/protocol.md, "What a client keeps" and "Applying a change
-// from the feed". The only collection is `items`, the kept texts, and no
-// buffer's text is read or written here.
+// from the feed". The collections are the kept texts, the tasks and the views
+// of the tasks, and no buffer's text is read or written here.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
@@ -9,15 +9,60 @@ use uuid::Uuid;
 
 use super::{
     Change, Limits, Outcome, Page, Server,
-    merge::{Members, merge},
+    merge::{Text, merge},
 };
-use crate::store::{Result, Store, now_ms};
+use crate::{
+    records::{self, Members},
+    store::{Result, Store, now_ms},
+    tasks::{TASKS, VIEWS, is_task, is_view},
+};
 
-pub const ITEMS: &str = "items";
+// What this copy syncs. Kept texts have a table of their own. The others are
+// records, kept as they travel (src/records.rs), and need little here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Collection {
+    Items,
+    Tasks,
+    Views,
+}
+
+impl Collection {
+    pub const ALL: [Self; 3] = [Self::Items, Self::Tasks, Self::Views];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Items => "items",
+            Self::Tasks => TASKS,
+            Self::Views => VIEWS,
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|each| each.name() == name)
+    }
+}
+
+// What the page has to read again.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Touched {
+    pub library: bool,
+    pub tasks: bool,
+}
+
+impl Touched {
+    pub fn note(&mut self, collection: Collection, touched: bool) {
+        match collection {
+            Collection::Items => self.library |= touched,
+            Collection::Tasks | Collection::Views => self.tasks |= touched,
+        }
+    }
+}
+
 const SCHEMA: i64 = 1;
 const ENCODING: &str = "json";
-// The member of an item that is its text.
+// The member of an item that is its text, and that of a task.
 const TEXT: &str = "content";
+const NOTE: &str = "note";
 const HELD: &str = "held";
 
 const URL: &str = "sync_url";
@@ -26,10 +71,11 @@ const INSTANCE: &str = "sync_instance";
 const EPOCH: &str = "sync_epoch";
 const DEVICE: &str = "sync_device";
 const LIMITS: &str = "sync_limits";
-const CURSOR: &str = "sync_cursor_items";
+// These two are kept for each collection, whose name follows.
+const CURSOR: &str = "sync_cursor_";
 // Set while a pull from the start of the feed is under way. When it ends,
 // what the server did not name it does not hold.
-const WHOLE: &str = "sync_whole_feed";
+const WHOLE: &str = "sync_whole_feed_";
 const STOPPED: &str = "sync_stopped";
 const LAST: &str = "sync_last";
 const ERROR: &str = "sync_error";
@@ -107,11 +153,10 @@ impl Store {
             (EPOCH, epoch.as_str()),
             (DEVICE, link.device.as_str()),
             (LIMITS, limits.as_str()),
-            (CURSOR, "0"),
-            (WHOLE, "1"),
         ] {
             set_local(&transaction, key, value)?;
         }
+        read_from_the_start(&transaction)?;
         for key in [STOPPED, ERROR] {
             transaction.execute("DELETE FROM local_state WHERE key = ?1", [key])?;
         }
@@ -135,16 +180,15 @@ impl Store {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
         set_local(&transaction, EPOCH, &epoch.to_string())?;
-        set_local(&transaction, CURSOR, "0")?;
-        set_local(&transaction, WHOLE, "1")?;
+        read_from_the_start(&transaction)?;
         transaction.execute("DELETE FROM local_state WHERE key = ?1", [STOPPED])?;
         transaction.commit()?;
         Ok(())
     }
 
-    pub fn sync_cursor(&self) -> Result<i64> {
+    pub fn sync_cursor(&self, collection: Collection) -> Result<i64> {
         Ok(self
-            .local(CURSOR)?
+            .local(&format!("{CURSOR}{}", collection.name()))?
             .and_then(|text| text.parse().ok())
             .unwrap_or(0))
     }
@@ -267,18 +311,20 @@ impl Store {
     }
 
     // Applies one page of the feed and moves the cursor, as one step. Says
-    // whether the library changed by it.
-    pub fn sync_apply(&self, page: &Page, device: &str) -> Result<bool> {
+    // whether what the device holds changed by it.
+    pub fn sync_apply(&self, collection: Collection, page: &Page, device: &str) -> Result<bool> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
         let epoch = epoch(&transaction)?;
         let now = now_ms();
         let mut touched = false;
         for head in &page.changes {
-            touched |= apply(&transaction, head, epoch, device, now)?;
+            touched |= apply(&transaction, collection, head, epoch, device, now)?;
         }
-        set_local(&transaction, CURSOR, &page.next.to_string())?;
-        if !page.more && local(&transaction, WHOLE)?.is_some() {
+        let cursor = format!("{CURSOR}{}", collection.name());
+        set_local(&transaction, &cursor, &page.next.to_string())?;
+        let whole = format!("{WHOLE}{}", collection.name());
+        if !page.more && local(&transaction, &whole)?.is_some() {
             // The whole feed of this epoch was read. A record it did not
             // name is one the server does not hold, whatever was agreed
             // with it before, and is sent as new.
@@ -286,9 +332,9 @@ impl Store {
                 "UPDATE sync_records SET base_change = NULL, base_payload = NULL,
                      base_deleted = 0
                  WHERE collection = ?1 AND base_change IS NOT NULL AND epoch < ?2",
-                params![ITEMS, epoch],
+                params![collection.name(), epoch],
             )?;
-            transaction.execute("DELETE FROM local_state WHERE key = ?1", [WHOLE])?;
+            transaction.execute("DELETE FROM local_state WHERE key = ?1", [whole])?;
         }
         transaction.commit()?;
         Ok(touched)
@@ -296,7 +342,7 @@ impl Store {
 
     // Tries again the changes that were set aside unread. After an update
     // this copy may be able to read them.
-    pub fn sync_reconsider(&self, device: &str) -> Result<bool> {
+    pub fn sync_reconsider(&self, device: &str) -> Result<Touched> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
         let held: Vec<String> = {
@@ -307,12 +353,15 @@ impl Store {
         };
         let epoch = epoch(&transaction)?;
         let now = now_ms();
-        let mut touched = false;
+        let mut touched = Touched::default();
         for envelope in held {
             let Ok(head) = serde_json::from_str::<Change>(&envelope) else {
                 continue;
             };
-            if head.deleted || readable(&head).is_some() {
+            let Some(collection) = Collection::named(&head.collection) else {
+                continue;
+            };
+            if head.deleted || readable(collection, &head).is_some() {
                 transaction.execute(
                     "DELETE FROM sync_held WHERE collection = ?1 AND id = ?2",
                     [&head.collection, &head.id],
@@ -321,7 +370,8 @@ impl Store {
                     "UPDATE sync_records SET standing = NULL WHERE collection = ?1 AND id = ?2",
                     [&head.collection, &head.id],
                 )?;
-                touched |= apply(&transaction, &head, epoch, device, now)?;
+                let changed = apply(&transaction, collection, &head, epoch, device, now)?;
+                touched.note(collection, changed);
             }
         }
         transaction.commit()?;
@@ -334,21 +384,29 @@ impl Store {
     pub fn sync_changed(&self, limits: &Limits) -> Result<Vec<Change>> {
         let mut connection = self.connection();
         let transaction = connection.transaction()?;
-        let ids: Vec<String> = {
-            let mut statement = transaction.prepare(
-                "SELECT i.id FROM items i
+        let mut mine: Vec<(Collection, String)> = Vec::new();
+        for collection in Collection::ALL {
+            let held = match collection {
+                Collection::Items => "SELECT id FROM items WHERE ?1 = ?1",
+                Collection::Tasks | Collection::Views => {
+                    "SELECT id FROM records WHERE collection = ?1"
+                }
+            };
+            let mut statement = transaction.prepare(&format!(
+                "SELECT i.id FROM ({held}) i
                  LEFT JOIN sync_records r ON r.collection = ?1 AND r.id = i.id
                  WHERE r.id IS NULL OR (r.pending IS NULL AND r.standing IS NULL)
-                 ORDER BY i.id",
-            )?;
-            statement
-                .query_map([ITEMS], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
+                 ORDER BY i.id"
+            ))?;
+            let ids = statement.query_map([collection.name()], |row| row.get(0))?;
+            for id in ids {
+                mine.push((collection, id?));
+            }
+        }
         let mut changes = Vec::new();
-        for id in ids {
-            let record = read_record(&transaction, &id)?;
-            let here = held_here(&transaction, &id, record.base.as_ref())?;
+        for (collection, id) in mine {
+            let record = read_record(&transaction, collection, &id)?;
+            let here = held_here(&transaction, collection, &id, record.base.as_ref())?;
             let agreed = record.base_change.is_some();
             if (agreed && here == record.base) || (!agreed && here.is_none()) {
                 continue;
@@ -362,13 +420,13 @@ impl Store {
                     "INSERT INTO sync_records (collection, id, standing)
                      VALUES (?1, ?2, 'refused:payload_too_large')
                      ON CONFLICT (collection, id) DO UPDATE SET standing = excluded.standing",
-                    [ITEMS, &id],
+                    [collection.name(), &id],
                 )?;
                 continue;
             }
             let change = Change {
                 seq: 0,
-                collection: ITEMS.to_owned(),
+                collection: collection.name().to_owned(),
                 id,
                 change: Uuid::new_v4().to_string(),
                 parent: record.base_change,
@@ -382,7 +440,7 @@ impl Store {
                 "INSERT INTO sync_records (collection, id, pending) VALUES (?1, ?2, ?3)
                  ON CONFLICT (collection, id) DO UPDATE SET pending = excluded.pending",
                 params![
-                    ITEMS,
+                    change.collection,
                     change.id,
                     serde_json::to_string(&change).unwrap_or_default()
                 ],
@@ -413,18 +471,27 @@ fn set_local(connection: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+// The next pull of each collection reads the whole feed.
+fn read_from_the_start(connection: &Connection) -> Result<()> {
+    for collection in Collection::ALL {
+        set_local(connection, &format!("{CURSOR}{}", collection.name()), "0")?;
+        set_local(connection, &format!("{WHOLE}{}", collection.name()), "1")?;
+    }
+    Ok(())
+}
+
 fn epoch(connection: &Connection) -> Result<i64> {
     Ok(local(connection, EPOCH)?
         .and_then(|text| text.parse().ok())
         .unwrap_or(1))
 }
 
-fn read_record(connection: &Connection, id: &str) -> Result<Record> {
+fn read_record(connection: &Connection, collection: Collection, id: &str) -> Result<Record> {
     let row = connection
         .query_row(
             "SELECT base_change, base_payload, base_deleted, generation, pending
              FROM sync_records WHERE collection = ?1 AND id = ?2",
-            [ITEMS, id],
+            [collection.name(), id],
             |row| {
                 Ok((
                     row.get::<_, Option<String>>(0)?,
@@ -458,12 +525,25 @@ fn read_record(connection: &Connection, id: &str) -> Result<Record> {
     })
 }
 
+// The record as the device holds it now, or None when it was removed.
+fn held_here(
+    connection: &Connection,
+    collection: Collection,
+    id: &str,
+    base: Option<&Members>,
+) -> Result<Option<Members>> {
+    match collection {
+        Collection::Items => item_here(connection, id, base),
+        Collection::Tasks | Collection::Views => records::read(connection, collection.name(), id),
+    }
+}
+
 // The kept text as the device holds it now, in the payload's shape, or None
 // when it is not in the library. A member the device does not know is taken
 // from the base, and a member the base leaves out is left out here too when
 // the device holds nothing for it, so that taking in a payload another
 // client wrote never makes the record look changed.
-fn held_here(connection: &Connection, id: &str, base: Option<&Members>) -> Result<Option<Members>> {
+fn item_here(connection: &Connection, id: &str, base: Option<&Members>) -> Result<Option<Members>> {
     let row = connection
         .query_row(
             "SELECT name, content, group_name, color, created_at FROM items
@@ -510,55 +590,68 @@ fn is_known(key: &str) -> bool {
 }
 
 // The members of a change this copy can read, or None when it cannot: a
-// later schema, another encoding, or a payload that is not an item.
-fn readable(head: &Change) -> Option<Members> {
+// later schema, another encoding, or a payload of another shape.
+fn readable(collection: Collection, head: &Change) -> Option<Members> {
     if head.schema != SCHEMA || head.encoding != ENCODING {
         return None;
     }
     let value: Value = serde_json::from_str(&head.payload).ok()?;
     let members = value.as_object()?;
+    let fits = match collection {
+        Collection::Items => is_item(members),
+        Collection::Tasks => is_task(members),
+        Collection::Views => is_view(members),
+    };
+    fits.then(|| members.clone())
+}
+
+fn is_item(members: &Members) -> bool {
     let text_or_none = |key: &str| {
         members
             .get(key)
             .is_none_or(|value| value.is_null() || value.is_string())
     };
-    let fits = members.get("name").is_some_and(Value::is_string)
+    members.get("name").is_some_and(Value::is_string)
         && members.get(TEXT).is_some_and(Value::is_string)
         && text_or_none("group")
         && text_or_none("color")
-        && members.get("created_at").is_none_or(Value::is_i64);
-    fits.then(|| members.clone())
+        && members.get("created_at").is_none_or(Value::is_i64)
 }
 
 // One head from the feed meets what the device holds. Says whether the
-// library changed by it.
+// device's records changed by it.
 fn apply(
     connection: &Connection,
+    collection: Collection,
     head: &Change,
     epoch: i64,
     device: &str,
     now: i64,
 ) -> Result<bool> {
     let id = head.id.as_str();
-    let record = read_record(connection, id)?;
+    let record = read_record(connection, collection, id)?;
 
     // 1. A change this copy cannot read is kept as it came, and the record
     //    waits for an update. A deletion needs no reading.
     let there = if head.deleted {
         None
-    } else if let Some(members) = readable(head) {
+    } else if let Some(members) = readable(collection, head) {
         Some(members)
     } else {
         connection.execute(
             "INSERT INTO sync_held (collection, id, envelope) VALUES (?1, ?2, ?3)
              ON CONFLICT (collection, id) DO UPDATE SET envelope = excluded.envelope",
-            params![ITEMS, id, serde_json::to_string(head).unwrap_or_default()],
+            params![
+                collection.name(),
+                id,
+                serde_json::to_string(head).unwrap_or_default()
+            ],
         )?;
         connection.execute(
             "INSERT INTO sync_records (collection, id, standing, epoch) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (collection, id) DO UPDATE
              SET standing = excluded.standing, epoch = excluded.epoch",
-            params![ITEMS, id, HELD, epoch],
+            params![collection.name(), id, HELD, epoch],
         )?;
         return Ok(false);
     };
@@ -567,7 +660,7 @@ fn apply(
     if record.base_change.as_deref() == Some(head.change.as_str()) {
         connection.execute(
             "UPDATE sync_records SET epoch = ?3 WHERE collection = ?1 AND id = ?2",
-            params![ITEMS, id, epoch],
+            params![collection.name(), id, epoch],
         )?;
         return Ok(false);
     }
@@ -579,7 +672,7 @@ fn apply(
         .as_ref()
         .is_some_and(|pending| pending.change == head.change);
     if !own {
-        let here = held_here(connection, id, record.base.as_ref())?;
+        let here = held_here(connection, collection, id, record.base.as_ref())?;
         let agreed = record.base_change.is_some();
         let changed = if agreed {
             here != record.base
@@ -592,6 +685,7 @@ fn apply(
             if there.is_some() && there != here {
                 set_aside(
                     connection,
+                    collection,
                     id,
                     &head.payload,
                     "the server came back with an older version",
@@ -600,10 +694,19 @@ fn apply(
             }
         } else if !changed {
             // 4 and 6. Nothing of the device's own is in the way.
-            touched = write_item(connection, id, there.as_ref(), now)?;
+            touched = write_record(connection, collection, id, there.as_ref(), now)?;
         } else {
             // 7. Both sides changed the record.
-            let merged = merge(record.base.as_ref(), here.as_ref(), there.as_ref(), TEXT);
+            let mark = format!("— {device}, {}", date(now));
+            let text = match collection {
+                Collection::Items => Text::Apart(TEXT),
+                Collection::Tasks => Text::Joined {
+                    key: NOTE,
+                    mark: &mark,
+                },
+                Collection::Views => Text::None,
+            };
+            let merged = merge(record.base.as_ref(), here.as_ref(), there.as_ref(), text);
             if let Some(copy) = &merged.copy {
                 keep_copy(connection, copy, device, now)?;
                 touched = true;
@@ -612,13 +715,14 @@ fn apply(
                 let payload = Value::Object(here.clone()).to_string();
                 set_aside(
                     connection,
+                    collection,
                     id,
                     &payload,
                     "another device's values replaced these",
                     now,
                 )?;
             }
-            touched |= write_item(connection, id, merged.record.as_ref(), now)?;
+            touched |= write_record(connection, collection, id, merged.record.as_ref(), now)?;
         }
     }
 
@@ -632,7 +736,7 @@ fn apply(
              generation = max(generation, excluded.generation), epoch = excluded.epoch,
              pending = CASE WHEN ?8 THEN NULL ELSE pending END",
         params![
-            ITEMS,
+            collection.name(),
             id,
             head.change,
             head.payload,
@@ -647,6 +751,45 @@ fn apply(
 
 fn text<'a>(members: &'a Members, key: &str) -> Option<&'a str> {
     members.get(key).and_then(Value::as_str)
+}
+
+// Makes the record what `record` says, or removes it for None. Says whether
+// anything changed.
+fn write_record(
+    connection: &Connection,
+    collection: Collection,
+    id: &str,
+    record: Option<&Members>,
+    now: i64,
+) -> Result<bool> {
+    if collection == Collection::Items {
+        return write_item(connection, id, record, now);
+    }
+    let Some(record) = record else {
+        return records::remove(connection, collection.name(), id, now);
+    };
+    let before = records::read(connection, collection.name(), id)?;
+    if before.as_ref() == Some(record) {
+        return Ok(false);
+    }
+    // A note that goes and is not in the one that takes its place is kept.
+    if collection == Collection::Tasks
+        && let Some(before) = &before
+        && let Some(note) = text(before, NOTE)
+        && !text(record, NOTE).unwrap_or_default().contains(note)
+    {
+        let payload = Value::Object(before.clone()).to_string();
+        set_aside(
+            connection,
+            collection,
+            id,
+            &payload,
+            "another device rewrote the note",
+            now,
+        )?;
+    }
+    records::write(connection, collection.name(), id, record, now)?;
+    Ok(true)
 }
 
 // Makes the kept text what `record` says: its members, or out of the library
@@ -759,10 +902,17 @@ fn keep_copy(connection: &Connection, copy: &Members, device: &str, now: i64) ->
     Ok(())
 }
 
-fn set_aside(connection: &Connection, id: &str, payload: &str, why: &str, now: i64) -> Result<()> {
+fn set_aside(
+    connection: &Connection,
+    collection: Collection,
+    id: &str,
+    payload: &str,
+    why: &str,
+    now: i64,
+) -> Result<()> {
     connection.execute(
         "INSERT INTO sync_set_aside (collection, id, payload, why, at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![ITEMS, id, payload, why, now],
+        params![collection.name(), id, payload, why, now],
     )?;
     Ok(())
 }

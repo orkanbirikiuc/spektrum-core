@@ -121,7 +121,9 @@ export function SyncSettings({ sync }: { sync: SyncApi }) {
           </>
         ) : (
           <div className="settings-actions">
-            <span className="settings-note">The library syncs. Tabs stay on this device.</span>
+            <span className="settings-note">
+              The library and the tasks sync. Tabs stay on this device.
+            </span>
             <button
               type="submit"
               className="text-button"
@@ -156,13 +158,13 @@ export function SyncSettings({ sync }: { sync: SyncApi }) {
       )}
       {status.held > 0 && (
         <p className="settings-note">
-          {plural(status.held, "text was", "texts were")} changed by a newer spektrum and{" "}
+          {plural(status.held, "entry was", "entries were")} changed by a newer spektrum and{" "}
           {status.held === 1 ? "waits" : "wait"} for this copy to be updated.
         </p>
       )}
       {status.refused > 0 && (
         <p className="settings-note">
-          {plural(status.refused, "text is", "texts are")} too large for the server and{" "}
+          {plural(status.refused, "entry is", "entries are")} too large for the server and{" "}
           {status.refused === 1 ? "stays" : "stay"} on this device.
         </p>
       )}

@@ -2,9 +2,9 @@
 // changed elsewhere. docs/protocol.md, "Applying a change from the feed",
 // rule 7. Nothing here reads a database.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-pub type Members = Map<String, Value>;
+use crate::records::Members;
 
 #[derive(Debug, PartialEq)]
 pub struct Merged {
@@ -17,14 +17,24 @@ pub struct Merged {
     pub overrode: bool,
 }
 
+// What becomes of the record's text when both sides wrote it.
+#[derive(Clone, Copy)]
+pub enum Text<'a> {
+    // The other side's stays and the device's becomes a record of its own.
+    Apart(&'a str),
+    // Both stay in the record, the device's under a line that says whose it is.
+    Joined { key: &'a str, mark: &'a str },
+    // The collection has no text.
+    None,
+}
+
 // `base` is what both sides started from, None when there was nothing or a
 // deletion. `local` and `remote` are None when that side holds a deletion.
-// `text` names the member that is the record's text.
 pub fn merge(
     base: Option<&Members>,
     local: Option<&Members>,
     remote: Option<&Members>,
-    text: &str,
+    text: Text,
 ) -> Merged {
     let settled = |record: Option<&Members>| Merged {
         record: record.cloned(),
@@ -55,11 +65,17 @@ pub fn merge(
         }
         let was = base.and_then(|base| base.get(key));
         let (here, there) = (local.get(key), remote.get(key));
+        let joined;
         let taken = if here == was {
             there
         } else if there == was || here == there {
             here
-        } else if key == text {
+        } else if let Text::Joined { key: name, mark } = text
+            && key == name
+        {
+            joined = Value::String(join(there, here, mark));
+            Some(&joined)
+        } else if matches!(text, Text::Apart(name) if key == name) {
             return Merged {
                 record: Some(remote.clone()),
                 copy: Some(local.clone()),
@@ -80,6 +96,19 @@ pub fn merge(
     }
 }
 
+// Two texts as one. A side that holds the other whole is enough by itself.
+fn join(there: Option<&Value>, here: Option<&Value>, mark: &str) -> String {
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
+    let (there, here) = (text(there), text(here));
+    if there.contains(here.trim()) {
+        there
+    } else if here.contains(there.trim()) {
+        here
+    } else {
+        format!("{}\n\n{mark}\n{here}", there.trim_end())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -95,7 +124,35 @@ mod tests {
     }
 
     fn merged(base: Option<&Members>, local: Option<&Members>, remote: Option<&Members>) -> Merged {
-        merge(base, local, remote, "content")
+        merge(base, local, remote, Text::Apart("content"))
+    }
+
+    #[test]
+    fn two_notes_are_joined_and_every_other_member_is_still_merged() {
+        let task = |title: &str, note: Value, state: &str| {
+            members(json!({ "title": title, "note": note, "state": state }))
+        };
+        let text = Text::Joined {
+            key: "note",
+            mark: "— Mac",
+        };
+        let base = task("Title", json!("start"), "open");
+        let local = task("Title", json!("mine"), "done");
+        let remote = task("Renamed", json!("theirs"), "open");
+
+        let result = merge(Some(&base), Some(&local), Some(&remote), text);
+        assert_eq!(
+            result.record,
+            Some(task("Renamed", json!("theirs\n\n— Mac\nmine"), "done"))
+        );
+        assert!(result.copy.is_none() && !result.overrode);
+
+        let longer = task("Title", json!("theirs, and more"), "open");
+        let shorter = task("Title", json!("theirs"), "open");
+        for (local, remote) in [(&longer, &shorter), (&shorter, &longer)] {
+            let result = merge(Some(&base), Some(local), Some(remote), text);
+            assert_eq!(result.record.as_ref(), Some(&longer));
+        }
     }
 
     #[test]

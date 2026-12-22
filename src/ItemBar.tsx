@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { KEYS, nextColor } from "./kept";
+import { nextColor } from "./kept";
 import type { CopyState, TabItem, Workspace } from "./workspace";
 
 // The keyboard stays in the editor, so a press on a button must not take the focus.
@@ -17,19 +17,24 @@ const STANDING: Record<CopyState, string> = {
   behind: "The library holds a later text",
 };
 
-type Props = { workspace: Workspace; groups: () => Promise<string[]> };
+type Props = {
+  workspace: Workspace;
+  groups: () => Promise<string[]>;
+  // How the shortcut that keeps a text reads.
+  keepKey: string;
+};
 
 // Shown above the text while the tab in front is a working copy: the kept
 // text's colour, name and group, how the copy stands to it, and what can be
 // done about that.
-export function ItemBar({ workspace, groups }: Props) {
+export function ItemBar({ workspace, groups, keepKey }: Props) {
   const { tabs, activeId } = useSyncExternalStore(workspace.subscribe, workspace.getTabs);
   const item = tabs.find((tab) => tab.id === activeId)?.item;
   if (!item) return null;
-  return <Bar key={item.id} item={item} workspace={workspace} groups={groups} />;
+  return <Bar key={item.id} item={item} workspace={workspace} groups={groups} keepKey={keepKey} />;
 }
 
-function Bar({ item, workspace, groups }: Props & { item: TabItem }) {
+function Bar({ item, workspace, groups, keepKey }: Props & { item: TabItem }) {
   const [editing, setEditing] = useState<"name" | "group">();
   const [known, setKnown] = useState<string[]>([]);
 
@@ -142,7 +147,7 @@ function Bar({ item, workspace, groups }: Props & { item: TabItem }) {
           onMouseDown={keepFocus}
           onClick={() => workspace.keepTab()}
         >
-          <kbd>{KEYS.keep}</kbd>Keep
+          <kbd>{keepKey}</kbd>Keep
         </button>
       )}
       <button

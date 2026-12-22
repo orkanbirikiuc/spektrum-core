@@ -167,7 +167,7 @@ Let H be the head that arrived, B the base the device holds for that record, and
 6. **H is newer, and the record is not changed** (L equals B): the device takes H. The text it replaces goes to the local history.
 7. **H is newer, and the record is changed**: the device merges member by member of the payload, with `deleted` as one more member. Where L equals B it takes H's value. Where H equals B it keeps its own. Where both changed to the same value there is nothing to settle. Where both changed differently:
    - `deleted` against a change to anything else: the change wins and the record lives, with the changed side's values.
-   - the text of the record (`content` in `items`): H's text takes the record, and the device's text is kept as a new record of its own, named after the record with the device's name and the date. It is pushed as any new record.
+   - the text of the record, if its collection names one: as the collection says. No text is lost by it. In `items`, H's text takes the record, and the device's text is kept as a new record of its own, named after the record with the device's name and the date. It is pushed as any new record. In `tasks`, the two texts are joined in the record.
    - any other member: H's value wins, and the device's goes to the local history with the text.
    H becomes the base. If the merged record differs from H it is changed, and is pushed.
 
@@ -201,6 +201,38 @@ Kept texts. Schema 1, encoding `json`. The payload is a JSON object:
 | `created_at` | integer | Milliseconds since 1970, set once by the device that made the record. |
 
 What a device knows only for itself is not in the payload: when it last used a text, which tabs are working copies of it, and its earlier texts.
+
+## The collection `tasks`
+
+Things to do. Schema 1, encoding `json`. The payload is a JSON object. Only `title` must be there. A client that writes a new member leaves the schema number as it is, since a member a client does not know is kept.
+
+| Member | Type | |
+|---|---|---|
+| `title` | string | One line. |
+| `note` | string or null | The text of the task. |
+| `tags` | array of strings | What kind of work it is, such as `work`. Without the `#`. |
+| `who` | string or null | Whose it is to do, without the `@`: an agent's name, or null for the owner. |
+| `by` | string or null | Who made it. Null for the owner. |
+| `state` | string | `open`, `doing` or `done`. One a client does not know shows as open and is kept. |
+| `day` | string or null | The day it is meant for, as `2026-12-22`, in no time zone. |
+| `rank` | string of `[0-9a-z]` | Its place in the owner's order, compared as bytes, then by id. A record without one stands where its `created_at` puts it. |
+| `created_at` | integer | Milliseconds since 1970. |
+| `done_at` | integer or null | When it was done. Means nothing unless `state` is `done`. |
+
+When two devices wrote `note` differently, the merged note is H's text, a line that names the device and the date, and the device's text. If one of the two holds the other whole, it is taken alone. The merged record differs from H and so is pushed. When H's note replaces one it does not hold, by rule 6, the replaced record goes to the local history.
+
+## The collection `task_views`
+
+The owner's saved views of the tasks. Schema 1, encoding `json`.
+
+| Member | Type | |
+|---|---|---|
+| `name` | string | One line. |
+| `query` | string | What the view shows, in the client's query language (`src/tasks/query.ts`). |
+| `rank` | string | As in `tasks`. |
+| `created_at` | integer | Milliseconds since 1970. |
+
+Which view is in front is a device's own matter and is not synced.
 
 ## Limits
 

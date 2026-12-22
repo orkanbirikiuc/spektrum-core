@@ -36,6 +36,16 @@ export function parseView(stored: string | null, length: number): ViewState | un
   };
 }
 
+// When a tab was last in front, which the UI keeps beside the view. 0 is not known.
+export function parseSeen(stored: string | null): number {
+  try {
+    const { seen } = JSON.parse(stored ?? "{}") as { seen?: unknown };
+    return Number.isFinite(seen) ? (seen as number) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 // Scrolls a view back to where `readView` found it.
 export function scrollTo({ line, offset }: ViewState): StateEffect<unknown> {
   const effect = EditorView.scrollIntoView(line, {

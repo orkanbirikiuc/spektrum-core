@@ -32,6 +32,7 @@ const SHOWN_EVERY: Duration = Duration::from_secs(30);
 
 // The page hears these and asks for what changed.
 const LIBRARY_CHANGED: &str = "library-changed";
+const TASKS_CHANGED: &str = "tasks-changed";
 const SYNC_CHANGED: &str = "sync-changed";
 
 #[derive(PartialEq)]
@@ -70,7 +71,7 @@ pub struct Status {
     // What kept the last round from ending well, if it was worth trying again.
     error: Option<String>,
     stopped: Option<Stopped>,
-    // Texts set aside unread until this copy is updated, and texts the server refused.
+    // Records set aside unread until this copy is updated, and records the server refused.
     held: usize,
     refused: usize,
 }
@@ -137,8 +138,11 @@ fn round(app: &AppHandle) {
         Err(error) => Some(Failure::Remote(error)),
         Ok(remote) => {
             let round = cycle(&store, &remote, &link.device, &link.limits);
-            if round.touched {
+            if round.touched.library {
                 let _ = app.emit(LIBRARY_CHANGED, ());
+            }
+            if round.touched.tasks {
+                let _ = app.emit(TASKS_CHANGED, ());
             }
             round.failure
         }

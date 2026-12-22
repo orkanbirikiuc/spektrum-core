@@ -7,30 +7,6 @@ import { EditorView, type KeyBinding, keymap } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { findPanel } from "./findPanel";
 
-// What the keyboard can ask for beyond editing. The editor always has the
-// focus, so every app shortcut is bound here.
-export type Commands = {
-  dismiss: () => void;
-  newTab: () => void;
-  closeTab: () => void;
-  reopenTab: () => void;
-  nextTab: () => void;
-  previousTab: () => void;
-  // Zero-based. Past the end means the last tab.
-  goToTab: (index: number) => void;
-  // Opens the list of every tab, open and closed.
-  switchTab: () => void;
-  openSettings: () => void;
-  // Opens the library of kept texts.
-  openLibrary: () => void;
-  // Keeps the selection, the working copy or the whole tab in the library.
-  keep: () => void;
-  // Copies the selection, or the whole text when nothing is selected, then dismisses.
-  copyAndDismiss: (text: string) => void;
-  // One step larger or smaller, or with no step back to the default size.
-  textSize: (step: number) => void;
-};
-
 const highlightStyle = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "600", color: "var(--fg-strong)" },
   { tag: tags.strong, fontWeight: "600", color: "var(--fg-strong)" },
@@ -86,55 +62,22 @@ const theme = EditorView.theme({
   },
 });
 
-function appKeymap(commands: Commands): KeyBinding[] {
-  const run = (action: () => void) => () => {
-    action();
-    return true;
+// Escape closes the find panel first and then dismisses, from the text and from
+// the panel. Every other shortcut of the app is in src/keys.ts.
+function escapeKey(dismiss: () => void): KeyBinding {
+  return {
+    key: "Escape",
+    scope: "editor search-panel",
+    run: (view) => {
+      if (view.composing) return false;
+      if (searchPanelOpen(view.state)) return closeSearchPanel(view);
+      dismiss();
+      return true;
+    },
   };
-  const bindings: KeyBinding[] = [
-    {
-      key: "Escape",
-      run: (view) => {
-        if (view.composing) return false;
-        if (searchPanelOpen(view.state)) return closeSearchPanel(view);
-        commands.dismiss();
-        return true;
-      },
-    },
-    { key: "Mod-t", run: run(commands.newTab) },
-    { key: "Mod-w", run: run(commands.closeTab) },
-    { key: "Mod-Shift-t", run: run(commands.reopenTab) },
-    { key: "Mod-p", run: run(commands.switchTab) },
-    { key: "Mod-,", run: run(commands.openSettings) },
-    { key: "Mod-k", run: run(commands.openLibrary) },
-    { key: "Mod-s", run: run(commands.keep) },
-    { key: "Mod-=", run: run(() => commands.textSize(1)) },
-    { key: "Mod-+", run: run(() => commands.textSize(1)) },
-    { key: "Mod--", run: run(() => commands.textSize(-1)) },
-    { key: "Mod-0", run: run(() => commands.textSize(0)) },
-    {
-      key: "Mod-Shift-c",
-      run: (view) => {
-        const { from, to, empty } = view.state.selection.main;
-        commands.copyAndDismiss(empty ? view.state.doc.toString() : view.state.sliceDoc(from, to));
-        return true;
-      },
-    },
-    { key: "Ctrl-Tab", run: run(commands.nextTab) },
-    { key: "Ctrl-Shift-Tab", run: run(commands.previousTab) },
-    { mac: "Cmd-}", win: "Ctrl-PageDown", run: run(commands.nextTab) },
-    { mac: "Cmd-{", win: "Ctrl-PageUp", run: run(commands.previousTab) },
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map((digit) => ({
-      key: `Mod-${digit}`,
-      run: run(() => commands.goToTab(digit - 1)),
-    })),
-    { key: "Mod-9", run: run(() => commands.goToTab(Number.POSITIVE_INFINITY)) },
-  ];
-  // The find panel holds the focus while it is typed in. These work from there too.
-  return bindings.map((binding) => ({ ...binding, scope: "editor search-panel" }));
 }
 
-export function editorExtensions(commands: Commands): Extension {
+export function editorExtensions(dismiss: () => void): Extension {
   return [
     history(),
     EditorView.lineWrapping,
@@ -143,7 +86,7 @@ export function editorExtensions(commands: Commands): Extension {
     syntaxHighlighting(highlightStyle),
     search({ top: true, createPanel: findPanel }),
     keymap.of([
-      ...appKeymap(commands),
+      escapeKey(dismiss),
       ...searchKeymap,
       indentWithTab,
       ...defaultKeymap,

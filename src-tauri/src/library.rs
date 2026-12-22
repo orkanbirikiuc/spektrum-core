@@ -322,7 +322,7 @@ fn read_item(connection: &Connection, id: &str) -> Result<Option<Item>> {
 }
 
 // A name or label on one line with single spaces, or nothing if it is blank.
-fn tidy(text: &str) -> Option<String> {
+pub(crate) fn tidy(text: &str) -> Option<String> {
     let tidied = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!tidied.is_empty()).then_some(tidied)
 }

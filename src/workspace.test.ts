@@ -157,6 +157,7 @@ afterEach(() => {
 
 function setup(texts: string[], saved: Saved = {}) {
   const core = fakeCore(texts, saved);
+  const onText = vi.fn();
   const onProblem = vi.fn();
   const onDismiss = vi.fn();
   const onCopy = vi.fn(async (_text: string) => {});
@@ -171,13 +172,10 @@ function setup(texts: string[], saved: Saved = {}) {
     },
     {
       onDismiss,
-      onSwitcher: () => {},
-      onSettings: () => {},
-      onLibrary: () => {},
+      onText,
       onKeep,
       onNotice,
       onCopy,
-      onTextSize: () => {},
       onProblem,
     },
   );
@@ -195,13 +193,10 @@ function setup(texts: string[], saved: Saved = {}) {
     const { anchor, head } = view().state.selection.main;
     return [anchor, head];
   };
-  const press = (key: string, keyCode: number, init: KeyboardEventInit = {}) =>
-    view().contentDOM.dispatchEvent(
-      new KeyboardEvent("keydown", { key, keyCode, bubbles: true, cancelable: true, ...init }),
-    );
   return {
     workspace,
     core,
+    onText,
     onProblem,
     onDismiss,
     onCopy,
@@ -213,7 +208,6 @@ function setup(texts: string[], saved: Saved = {}) {
     titles,
     text,
     cursor,
-    press,
   };
 }
 
@@ -430,25 +424,25 @@ test("a closed tab picked by id comes back as the last tab, in front", async () 
 });
 
 test("copy and hide takes the selection, or the whole text, and hides once it is copied", async () => {
-  const { view, onCopy, onDismiss, press } = setup(["first line\nsecond line"]);
+  const { workspace, view, onCopy, onDismiss } = setup(["first line\nsecond line"]);
 
-  press("C", 67, { ctrlKey: true, shiftKey: true });
+  workspace.copyAndDismiss();
   await Promise.resolve();
   expect(onCopy).toHaveBeenLastCalledWith("first line\nsecond line");
   expect(onDismiss).toHaveBeenCalledOnce();
 
   view().dispatch({ selection: { anchor: 0, head: 5 } });
-  press("C", 67, { ctrlKey: true, shiftKey: true });
+  workspace.copyAndDismiss();
   await Promise.resolve();
   expect(onCopy).toHaveBeenLastCalledWith("first");
   expect(view().state.doc.toString()).toBe("first line\nsecond line");
 });
 
 test("a copy that fails is reported and the window stays", async () => {
-  const { onCopy, onDismiss, onProblem, press } = setup(["text"]);
+  const { workspace, onCopy, onDismiss, onProblem } = setup(["text"]);
   onCopy.mockRejectedValueOnce("denied");
 
-  press("C", 67, { ctrlKey: true, shiftKey: true });
+  workspace.copyAndDismiss();
   await Promise.resolve();
   await Promise.resolve();
 
@@ -524,9 +518,9 @@ test("opening a kept text shows one working copy under its name", async () => {
 });
 
 test("Mod+S on a plain tab asks for a name, and keeping makes it a working copy", async () => {
-  const { workspace, core, press, titles, copies, onKeep, onNotice } = setup(["# Draft\nbody"]);
+  const { workspace, core, titles, copies, onKeep, onNotice } = setup(["# Draft\nbody"]);
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
   expect(onKeep).toHaveBeenCalledWith({
     kind: "name",
     text: "# Draft\nbody",
@@ -544,10 +538,10 @@ test("Mod+S on a plain tab asks for a name, and keeping makes it a working copy"
 });
 
 test("Mod+S with a selection keeps only that and leaves the tab as it was", async () => {
-  const { workspace, view, press, titles, copies, onKeep } = setup(["intro\nthe part\noutro"]);
+  const { workspace, view, titles, copies, onKeep } = setup(["intro\nthe part\noutro"]);
   view().dispatch({ selection: { anchor: 6, head: 14 } });
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
   expect(onKeep).toHaveBeenCalledWith({
     kind: "name",
     text: "the part",
@@ -563,16 +557,16 @@ test("Mod+S with a selection keeps only that and leaves the tab as it was", asyn
 });
 
 test("Mod+S on an empty tab keeps nothing", () => {
-  const { press, onKeep } = setup(["  \n"]);
+  const { workspace, onKeep } = setup(["  \n"]);
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
 
   expect(onKeep).not.toHaveBeenCalled();
 });
 
 test("typing in a working copy never changes the kept text until Mod+S", async () => {
   const item = kept("i1", "kept words");
-  const { core, type, press, copies, onKeep, onNotice } = setup(["kept words"], {
+  const { workspace, core, type, copies, onKeep, onNotice } = setup(["kept words"], {
     items: [item],
     links: { b0: { item, revision: 1 } },
   });
@@ -583,7 +577,7 @@ test("typing in a working copy never changes the kept text until Mod+S", async (
   expect(copies()).toEqual(["edited"]);
   expect(core.items.get("i1")?.content).toBe("kept words");
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
   await vi.waitFor(() => expect(copies()).toEqual(["kept"]));
 
   expect(core.items.get("i1")).toMatchObject({ content: "kept words, and more", revision: 2 });
@@ -594,12 +588,12 @@ test("typing in a working copy never changes the kept text until Mod+S", async (
 
 test("Mod+S on a working copy that holds the kept text only says so", () => {
   const item = kept("i1", "kept words");
-  const { core, press, onNotice } = setup(["kept words"], {
+  const { workspace, core, onNotice } = setup(["kept words"], {
     items: [item],
     links: { b0: { item, revision: 1 } },
   });
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
 
   expect(core.backend.keep).not.toHaveBeenCalled();
   expect(onNotice).toHaveBeenCalledWith("“Name of i1” is already kept");
@@ -607,13 +601,13 @@ test("Mod+S on a working copy that holds the kept text only says so", () => {
 
 test("a copy of an earlier text asks before it replaces a later one", async () => {
   const item = kept("i1", "the later text", 2);
-  const { workspace, core, press, copies, onKeep } = setup(["an edit of the first text"], {
+  const { workspace, core, copies, onKeep } = setup(["an edit of the first text"], {
     items: [item],
     links: { b0: { item, revision: 1 } },
   });
   expect(copies()).toEqual(["behind"]);
 
-  press("s", 83, { ctrlKey: true });
+  workspace.keep();
   expect(onKeep).toHaveBeenCalledWith({
     kind: "moved",
     text: "an edit of the first text",
@@ -757,4 +751,49 @@ test("when sync changes the library, working copies learn of it and a removed te
   workspace.takeKept();
   expect(text()).toBe("rewritten elsewhere");
   expect(copies()).toEqual(["kept", undefined, undefined]);
+});
+
+test("a short strip shows the tabs last in front, in their order, and the keys go by it", async () => {
+  const { workspace, core } = setup(["a", "b", "c", "d", "e"]);
+  const shown = () => workspace.getTabs().shown;
+  workspace.setRoom(3);
+  // Of tabs never seen, the later ones stand in.
+  expect(shown()).toEqual(["b0", "b3", "b4"]);
+
+  workspace.activate("b1");
+  expect(shown()).toEqual(["b0", "b1", "b4"]);
+  workspace.step(1);
+  expect(workspace.getTabs().activeId).toBe("b4");
+  workspace.step(1);
+  expect(workspace.getTabs().activeId).toBe("b0");
+  workspace.goTo(1);
+  expect(workspace.getTabs().activeId).toBe("b1");
+  expect(shown()).toEqual(["b0", "b1", "b4"]);
+
+  // Closing goes to a neighbour in sight, and another tab takes the room.
+  await workspace.closeTab("b1");
+  expect(workspace.getTabs().activeId).toBe("b4");
+  expect(shown()).toEqual(["b0", "b3", "b4"]);
+  workspace.setRoom(undefined);
+  expect(shown()).toHaveLength(4);
+  await vi.waitFor(() => expect(core.open[0]?.view).toContain("seen"));
+});
+
+test("the tabs last in front are known again after a launch", () => {
+  const seen = (at: number) => JSON.stringify({ anchor: 0, head: 0, line: 0, offset: 0, seen: at });
+  const { workspace } = setup(["a", "b", "c", "d"], {
+    active: "b3",
+    views: { b0: seen(5), b1: seen(9), b2: seen(1) },
+  });
+  workspace.setRoom(2);
+  expect(workspace.getTabs().shown).toEqual(["b1", "b3"]);
+});
+
+test("closing the tabs not in the strip keeps their text", async () => {
+  const { workspace, core, onNotice } = setup(["a", "b", "c", "d"]);
+  workspace.setRoom(2);
+  await workspace.closeHidden();
+  expect(workspace.getTabs().tabs.map((tab) => tab.id)).toEqual(["b0", "b3"]);
+  expect(core.closed.map((buffer) => buffer.content)).toEqual(["b", "c"]);
+  expect(onNotice).toHaveBeenLastCalledWith("Closed 2 tabs. Their text is kept.");
 });

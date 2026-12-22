@@ -100,6 +100,21 @@ const MIGRATIONS: &[&str] = &[
         at INTEGER NOT NULL
     ) STRICT;
 ",
+    // Records kept in the shape they travel in: tasks and the views of them.
+    // `payload` is a JSON object, so a new member needs no migration and one
+    // this build does not know is kept. The mark of a feed being read whole
+    // is now one for each collection.
+    "
+    CREATE TABLE records (
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        removed_at INTEGER,
+        PRIMARY KEY (collection, id)
+    ) STRICT, WITHOUT ROWID;
+    UPDATE local_state SET key = 'sync_whole_feed_items' WHERE key = 'sync_whole_feed';
+",
 ];
 
 const BLANK: &str = "trim(content, char(9, 10, 13, 32)) = ''";
@@ -122,6 +137,14 @@ pub enum Error {
     NoSuchItem(String),
     #[error("a kept text needs a name")]
     NoName,
+    #[error("no task with id {0}")]
+    NoSuchTask(String),
+    #[error("a task needs a title")]
+    NoTitle,
+    #[error("a view needs a name")]
+    NoViewName,
+    #[error("a task cannot hold that: {0}")]
+    Unfit(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

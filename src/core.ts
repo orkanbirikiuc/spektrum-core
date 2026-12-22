@@ -46,6 +46,31 @@ export type Session = { buffers: Buffer[]; active: string | null; settings: stri
 // closed, and the line a search found it by.
 export type Closed = { id: string; head: string; excerpt: string | null; closed_at: number };
 
+// A thing to do. `who` is whose it is and `by` who made it, null for the
+// owner. `day` is the day it is meant for, as "2026-12-22".
+export type Task = {
+  id: string;
+  title: string;
+  note: string;
+  tags: string[];
+  who: string | null;
+  by: string | null;
+  // "open", "doing" or "done". Anything else is from a later build, and open.
+  state: string;
+  day: string | null;
+  rank: string;
+  created_at: number;
+  done_at: number | null;
+};
+
+// The members a change sets. The others stay as they are.
+export type TaskChange = Partial<
+  Omit<Task, "id" | "created_at" | "note"> & { note: string | null }
+>;
+
+// A saved view of the tasks. `query` is in the language of src/tasks/query.ts.
+export type TaskView = { id: string; name: string; query: string; rank: string };
+
 export function hideWindow(): void {
   void invoke("hide_window");
 }
@@ -151,6 +176,45 @@ export function itemGroups(): Promise<string[]> {
   return invoke("item_groups");
 }
 
+// Every task that was not removed, done ones too.
+export function tasks(): Promise<Task[]> {
+  return invoke("tasks");
+}
+
+export function addTask(task: TaskChange): Promise<Task> {
+  return invoke("add_task", { task });
+}
+
+export function changeTask(id: string, change: TaskChange): Promise<Task> {
+  return invoke("change_task", { id, change });
+}
+
+// Puts a task right after another in the owner's order, or right before it.
+export function placeTask(id: string, beside: string, after: boolean): Promise<Task> {
+  return invoke("place_task", { id, beside, after });
+}
+
+export function removeTask(id: string): Promise<void> {
+  return invoke("remove_task", { id });
+}
+
+export function restoreTask(id: string): Promise<Task> {
+  return invoke("restore_task", { id });
+}
+
+export function taskViews(): Promise<TaskView[]> {
+  return invoke("task_views");
+}
+
+// Changes a view, or without an id makes one.
+export function saveTaskView(id: string | null, name: string, query: string): Promise<TaskView> {
+  return invoke("save_task_view", { id, name, query });
+}
+
+export function removeTaskView(id: string): Promise<void> {
+  return invoke("remove_task_view", { id });
+}
+
 // Why sync stands still until the owner acts.
 export type Stopped =
   | { why: "unauthorized" | "too_old" | "other_server" }
@@ -167,7 +231,7 @@ export type SyncStatus = {
   // What kept the last round from ending well, if it is worth trying again.
   error: string | null;
   stopped: Stopped | null;
-  // Texts set aside unread until this copy is updated, and texts the server refused.
+  // Records set aside unread until this copy is updated, and those the server refused.
   held: number;
   refused: number;
 };
@@ -211,6 +275,11 @@ function on(event: string, handler: () => void): () => void {
 // Sync changed the library. Returns the way to stop listening.
 export function onLibraryChanged(handler: () => void): () => void {
   return on("library-changed", handler);
+}
+
+// Sync changed the tasks or their views.
+export function onTasksChanged(handler: () => void): () => void {
+  return on("tasks-changed", handler);
 }
 
 // A round with the server ended, well or not.

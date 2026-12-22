@@ -9,6 +9,11 @@
 //   ?q=deploy           typed into the find field, the switcher or the library
 //   ?copy=edited        the first tab is a working copy of a kept text: kept, edited or behind
 //   ?show=sync          the settings at their sync section
+//   ?show=keys          the settings at the shortcuts
+//   ?show=edit          the tasks with the first one being edited, as with ?panel
+//   ?panel=side         the tasks beside the text, or page for the whole window
+//   ?view=work          the view of the tasks in front
+//   ?layout=lines       how the tabs are laid out: recent, lines or scroll
 //   ?sync=tied          how sync stands there: apart, tied, failing or restored
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
@@ -82,6 +87,56 @@ const closed = [
   { id: "c1", head: "# Old deploy notes", excerpt: null, closed_at: Date.now() - 50 * HOUR },
 ];
 let settings: string | null = params.get("settings");
+const panel = params.get("panel");
+const layout = params.get("layout");
+if (panel || layout) {
+  settings = JSON.stringify({
+    tabs: layout ?? "recent",
+    tasks: { panel: panel ?? "closed", view: params.get("view") ?? "all" },
+  });
+}
+const day = (days: number) => {
+  const date = new Date(Date.now() + days * 24 * HOUR);
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+};
+const TASKS = (
+  [
+    ["Answer the review on the billing change", ["work"], null, day(-1), "open", ""],
+    [
+      "Write the migration plan",
+      ["work"],
+      null,
+      day(0),
+      "doing",
+      "Start from the notes of Monday.\nKeep the old table until both machines are updated.",
+    ],
+    [
+      "Find why the nightly build is slow, and say what it would take to halve it",
+      ["work", "ci"],
+      "claude",
+      day(0),
+      "open",
+      "Look at the cache first.",
+    ],
+    ["Book the train", ["home"], null, day(3), "open", ""],
+    ["Read about local-first sync", [], null, null, "open", ""],
+    ["Renew the domain", ["home"], null, day(0), "done", ""],
+    ["Send the invoice", ["work"], null, null, "done", ""],
+  ] as const
+).map(([title, tags, who, on, state, note], index) => ({
+  id: `t${index}`,
+  title,
+  note,
+  tags: [...tags],
+  who,
+  by: null,
+  state,
+  day: on,
+  rank: `a${index}`,
+  created_at: index,
+  done_at: state === "done" ? Date.now() - index : null,
+}));
 
 mockWindows("main");
 mockIPC(
@@ -124,6 +179,17 @@ mockIPC(
       }
       case "item":
         return ITEMS.find((item) => item.id === args.id) ?? null;
+      case "tasks":
+        return TASKS;
+      case "task_views":
+        return [
+          { id: "work", name: "Day job", query: "#work", rank: "a" },
+          { id: "home", name: "Home", query: "-#work", rank: "b" },
+        ];
+      case "add_task":
+        return { ...TASKS[0], ...(args.task as object), id: `n${Date.now()}`, rank: "z", note: "" };
+      case "change_task":
+        return { ...TASKS.find((task) => task.id === args.id), ...(args.change as object) };
       case "sync_status": {
         const sync = params.get("sync") ?? "apart";
         const tied = sync !== "apart";
@@ -209,11 +275,19 @@ setTimeout(() => {
       press(",", "Comma");
       break;
     case "sync":
+    case "keys":
       press(",", "Comma");
       setTimeout(() => {
-        const tabs = document.querySelectorAll<HTMLButtonElement>(".settings-tab");
-        tabs[1]?.click();
+        const tabs = [...document.querySelectorAll<HTMLButtonElement>(".settings-tab")];
+        const wanted = params.get("show") === "keys" ? "Shortcuts" : "Sync";
+        tabs.find((tab) => tab.textContent === wanted)?.click();
       }, 100);
+      break;
+    case "edit":
+      document.querySelector<HTMLElement>(".tasks")?.focus();
+      document
+        .querySelector(".task")
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
       break;
     case "library":
       press("k", "KeyK");

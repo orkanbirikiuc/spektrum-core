@@ -11,26 +11,10 @@ afterEach(() => {
   view = undefined;
 });
 
-function mount(dismiss: () => void, doc = "", newTab = () => {}): EditorView {
-  const unused = () => {};
-  const commands = {
-    dismiss,
-    newTab,
-    closeTab: unused,
-    reopenTab: unused,
-    nextTab: unused,
-    previousTab: unused,
-    goToTab: unused,
-    switchTab: unused,
-    openSettings: unused,
-    openLibrary: unused,
-    keep: unused,
-    copyAndDismiss: unused,
-    textSize: unused,
-  };
+function mount(dismiss: () => void, doc = ""): EditorView {
   view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, extensions: editorExtensions(commands) }),
+    state: EditorState.create({ doc, extensions: editorExtensions(dismiss) }),
   });
   return view;
 }
@@ -75,20 +59,15 @@ test("Escape closes the find panel first, and dismisses only after that", () => 
   expect(onDismiss).toHaveBeenCalledOnce();
 });
 
-test("Escape and the tab shortcuts work while the find field has the focus", () => {
+test("Escape closes the find panel while its field has the focus", () => {
   const onDismiss = vi.fn();
-  const onNewTab = vi.fn();
-  const editor = mount(onDismiss, "find me", onNewTab);
+  const editor = mount(onDismiss, "find me");
   openSearchPanel(editor);
   const field = editor.dom.querySelector<HTMLInputElement>("input[name=search]");
   if (!field) throw new Error("the find panel has no search field");
 
-  field.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "t", keyCode: 84, ctrlKey: true, bubbles: true }),
-  );
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true }));
 
-  expect(onNewTab).toHaveBeenCalledOnce();
   expect(searchPanelOpen(editor.state)).toBe(false);
   expect(onDismiss).not.toHaveBeenCalled();
 });

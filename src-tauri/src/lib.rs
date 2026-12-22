@@ -1,9 +1,12 @@
 mod autostart;
 mod library;
 mod measure;
+mod rank;
+mod records;
 mod shortcut;
 mod store;
 mod sync;
+mod tasks;
 mod tray;
 mod update;
 mod window;
@@ -44,6 +47,15 @@ pub fn run() {
             library::rebase_copy,
             library::use_item,
             library::item_groups,
+            tasks::tasks,
+            tasks::add_task,
+            tasks::change_task,
+            tasks::place_task,
+            tasks::remove_task,
+            tasks::restore_task,
+            tasks::task_views,
+            tasks::save_task_view,
+            tasks::remove_task_view,
             sync::engine::sync_status,
             sync::engine::sync_connect,
             sync::engine::sync_disconnect,

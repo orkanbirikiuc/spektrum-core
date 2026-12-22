@@ -24,11 +24,18 @@ const OPEN: Entry[] = [
 ];
 const CLOSED: Entry[] = [{ id: "c", title: "gamma", closedAt: Date.now() - 3 * 3_600_000 }];
 
+// Five tabs of which the strip shows two.
+const TABS = { tabs: [1, 2, 3, 4, 5], shown: ["a", "b"], activeId: "a" };
+
 // A workspace that answers the switcher from fixed lists, narrowed by title.
 async function open() {
   const narrowed = (entries: Entry[], query: string) =>
     entries.filter((entry) => entry.title.includes(query));
   const workspace = {
+    subscribe: () => () => {},
+    getTabs: () => TABS,
+    closeTab: vi.fn(async () => {}),
+    closeHidden: vi.fn(async () => {}),
     findOpen: (query: string) => narrowed(OPEN, query),
     findClosed: async (query: string) => narrowed(CLOSED, query),
     activate: vi.fn(),
@@ -103,23 +110,22 @@ test("a query nothing holds says so, and Enter does nothing", async () => {
   expect(onClose).not.toHaveBeenCalled();
 });
 
-test("Escape, the shortcut again, a press elsewhere and the window losing focus all close it", async () => {
+test("Escape, a press elsewhere and the window losing focus all close it", async () => {
   const { onClose, host, press } = await open();
 
   await press("Escape");
-  await press("p", { ctrlKey: true });
   await act(async () => {
     document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     window.dispatchEvent(new Event("blur"));
   });
-  expect(onClose).toHaveBeenCalledTimes(4);
+  expect(onClose).toHaveBeenCalledTimes(3);
 
   await act(async () => {
     host
       .querySelector(".switcher-row")
       ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   });
-  expect(onClose).toHaveBeenCalledTimes(4);
+  expect(onClose).toHaveBeenCalledTimes(3);
 });
 
 test("a click on a row goes there", async () => {
@@ -130,4 +136,18 @@ test("a click on a row goes there", async () => {
   });
 
   expect(workspace.activate).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+test("Mod+Backspace closes an open tab, not a closed one, and the foot closes the rest", async () => {
+  const { workspace, host, press } = await open();
+  await press("ArrowDown");
+  await press("Backspace", { ctrlKey: true });
+  await press("ArrowDown");
+  await press("Backspace", { ctrlKey: true });
+  expect(workspace.closeTab).toHaveBeenCalledExactlyOnceWith("b");
+
+  const foot = host.querySelector(".foot-action") as HTMLElement;
+  expect(foot.textContent).toBe("Close the 3 not in the strip");
+  await act(async () => foot.click());
+  expect(workspace.closeHidden).toHaveBeenCalledOnce();
 });

@@ -9,12 +9,14 @@ type Props = {
   onInsert: (id: string, stay: boolean) => void;
   onCopy: (id: string) => void;
   onOpen: (id: string) => void;
+  // How the shortcut that keeps a text reads.
+  keepKey: string;
   onClose: () => void;
 };
 
 // The kept texts, narrowed as the query is typed. The keyboard stays in the
 // query field: arrows move, Enter inserts, and the foot names the other keys.
-export function Library({ find, onInsert, onCopy, onOpen, onClose }: Props) {
+export function Library({ find, onInsert, onCopy, onOpen, keepKey, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found[]>();
   const [selected, setSelected] = useState(0);
@@ -71,7 +73,7 @@ export function Library({ find, onInsert, onCopy, onOpen, onClose }: Props) {
       } else {
         insert(entry.id);
       }
-    } else if (event.key === "Escape" || (event.key === "k" && mod)) {
+    } else if (event.key === "Escape") {
       onClose();
     } else if (event.key !== "Enter") {
       return;
@@ -122,7 +124,7 @@ export function Library({ find, onInsert, onCopy, onOpen, onClose }: Props) {
             <div className="switcher-note">
               {query.trim()
                 ? "No kept text holds that."
-                : `Nothing is kept yet. ${KEYS.keep} keeps the tab you are in, or the text you have selected.`}
+                : `Nothing is kept yet. ${keepKey} keeps the tab you are in, or the text you have selected.`}
             </div>
           )}
         </div>

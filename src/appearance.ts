@@ -42,7 +42,7 @@ export function parseAppearance(stored: string | null): Appearance {
 }
 
 // One step larger or smaller, or with no step back to the default size.
-export function resized(appearance: Appearance, step: number): Appearance {
+export function resized<T extends Appearance>(appearance: T, step: number): T {
   return { ...appearance, size: step === 0 ? DEFAULT.size : clampSize(appearance.size + step) };
 }
 

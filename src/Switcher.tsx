@@ -1,4 +1,13 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { showKeys } from "./keys";
 import { ago, type Entry } from "./tabSearch";
 import { useDismiss } from "./useDismiss";
 import type { Workspace } from "./workspace";
@@ -7,7 +16,8 @@ import type { Workspace } from "./workspace";
 const SHOWN = 100;
 
 // Every tab, open and closed, filtered as the query is typed. The keyboard
-// stays in the query field: arrows move, Enter goes there, Escape closes.
+// stays in the query field: arrows move, Enter goes there, Mod+Backspace closes
+// a tab, Escape leaves.
 export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<Entry[]>([]);
@@ -17,7 +27,11 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
   const list = useRef<HTMLDivElement>(null);
   const now = useMemo(() => Date.now(), []);
 
-  const open = useMemo(() => workspace.findOpen(query), [workspace, query]);
+  const tabs = useSyncExternalStore(workspace.subscribe, workspace.getTabs);
+  const hidden = tabs.tabs.length - tabs.shown.length;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the tabs are what is searched
+  const open = useMemo(() => workspace.findOpen(query), [workspace, query, tabs]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a tab that was closed joins the list
   useEffect(() => {
     let current = true;
     workspace.findClosed(query).then(
@@ -29,7 +43,7 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
     return () => {
       current = false;
     };
-  }, [workspace, query]);
+  }, [workspace, query, tabs]);
 
   const entries = useMemo(() => [...open, ...closed], [open, closed]);
   const shown = entries.slice(0, SHOWN);
@@ -57,7 +71,11 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
       setSelected((at + step + shown.length) % shown.length);
     } else if (event.key === "Enter") {
       choose(shown[at]);
-    } else if (event.key === "Escape" || (event.key === "p" && (event.metaKey || event.ctrlKey))) {
+    } else if (event.key === "Backspace" && (event.metaKey || event.ctrlKey)) {
+      const entry = shown[at];
+      // Over a closed tab the key would do nothing the owner can see.
+      if (entry && entry.closedAt === undefined) void workspace.closeTab(entry.id);
+    } else if (event.key === "Escape") {
       onClose();
     } else {
       return;
@@ -108,6 +126,25 @@ export function Switcher({ workspace, onClose }: { workspace: Workspace; onClose
           {shown.length === 0 && <div className="switcher-note">No tab holds that.</div>}
           {entries.length > SHOWN && (
             <div className="switcher-note">{entries.length - SHOWN} more. Type to narrow.</div>
+          )}
+        </div>
+        <div className="library-foot">
+          <span>
+            <kbd>{showKeys("Enter")}</kbd>Go there
+          </span>
+          <span>
+            <kbd>{showKeys("Mod+Backspace")}</kbd>Close the tab
+          </span>
+          {hidden > 0 && (
+            <button
+              type="button"
+              tabIndex={-1}
+              className="foot-action"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void workspace.closeHidden()}
+            >
+              Close the {hidden} not in the strip
+            </button>
           )}
         </div>
       </div>

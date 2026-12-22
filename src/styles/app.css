@@ -47,7 +47,7 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--titlebar-height);
+  min-height: var(--titlebar-height);
   padding: 0 var(--space-2);
 }
 
@@ -58,7 +58,7 @@ button {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  height: 100%;
+  height: var(--titlebar-height);
   padding-right: var(--space-2);
 }
 
@@ -110,6 +110,40 @@ button {
   white-space: nowrap;
 }
 
+/* Every tab in sight, on up to four lines, and then the lines scroll. */
+.tabs[data-layout="lines"] {
+  align-items: flex-end;
+  height: auto;
+}
+
+.tabs[data-layout="lines"] .tab-list {
+  flex-wrap: wrap;
+  height: auto;
+  max-height: 122px;
+  padding: 5px 0;
+  overflow: hidden auto;
+}
+
+.tabs[data-layout="lines"] .tab {
+  width: 120px;
+}
+
+.tab-more {
+  flex: none;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tab-more:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
 .untitled {
   color: var(--fg-faint);
 }
@@ -152,6 +186,10 @@ button {
   width: 26px;
   height: 26px;
   border-radius: var(--radius);
+}
+
+.tabs[data-layout="lines"] .tab-new {
+  margin-bottom: 5px;
 }
 
 .problem,
@@ -210,6 +248,22 @@ button {
 
 .tab-select .dot {
   margin-right: 6px;
+}
+
+/* The text, and the tasks beside it or in front of it. Behind the tasks it
+   stays laid out, so its scroll is where it was. */
+.body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.writing {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .editor {
@@ -408,7 +462,7 @@ button {
 /* The settings: the sections at the left, the one in front beside them. */
 .settings {
   display: flex;
-  min-height: 236px;
+  height: 400px;
 }
 
 .settings-nav {
@@ -448,6 +502,8 @@ button {
 
 .settings-pane {
   flex: 1;
+  overflow-y: auto;
+  max-height: 100%;
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
@@ -768,4 +824,302 @@ kbd {
   white-space: nowrap;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* A quiet action in a foot or at the end of a row. */
+.foot-action {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+}
+
+.foot-action:hover {
+  color: var(--fg-strong);
+}
+
+.library-foot .foot-action {
+  margin-left: auto;
+}
+
+.settings-pane > * {
+  flex: none;
+}
+
+.tasks-button {
+  align-self: flex-start;
+  width: 26px;
+  height: 26px;
+  margin-top: 5px;
+  border-radius: var(--radius);
+}
+
+.tasks-button[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--fg-strong);
+}
+
+.tasks {
+  outline: none;
+  background: var(--bg);
+}
+
+.tasks[data-panel="side"] {
+  flex: none;
+  width: min(300px, 50%);
+  border-left: 1px solid var(--border);
+}
+
+.tasks[data-panel="page"] {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+}
+
+.tasks-column {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.tasks[data-panel="page"] .tasks-column {
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.tasks-views {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+}
+
+.tasks-view-list {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tasks-view {
+  overflow: hidden;
+  max-width: 140px;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tasks-view:hover {
+  background: var(--bg-hover);
+}
+
+.tasks-view[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--fg-strong);
+}
+
+.tasks-size {
+  width: 24px;
+  height: 24px;
+}
+
+.tasks-naming {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-3);
+}
+
+.tasks-field {
+  flex: none;
+  min-width: 0;
+  height: 28px;
+  margin: 0 var(--space-2) var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+  background: none;
+  color: var(--fg-strong);
+  font: inherit;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.tasks-naming .tasks-field {
+  flex: 1;
+}
+
+.tasks-field:focus {
+  border-color: var(--accent);
+}
+
+.tasks-field::placeholder {
+  color: var(--fg-faint);
+}
+
+.tasks-hint {
+  flex: none;
+  padding: 0 var(--space-4) var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  white-space: normal;
+}
+
+.tasks-hint.problem {
+  color: var(--danger);
+}
+
+.tasks-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2);
+}
+
+.tasks-empty,
+.tasks-done {
+  padding: var(--space-2);
+  color: var(--fg-faint);
+  font-size: var(--text-small);
+}
+
+.tasks-done {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+}
+
+.tasks-done button:hover {
+  color: var(--fg);
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius);
+}
+
+.task:hover {
+  background: var(--bg-hover);
+}
+
+/* The keyboard acts on this one, and it is said more strongly while it does. */
+.task[data-selected] {
+  background: var(--bg-hover);
+}
+
+.tasks:focus .task[data-selected] {
+  background: var(--bg-active);
+}
+
+.task-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--fg-faint);
+}
+
+.task-mark svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.task-mark:hover,
+.task[data-state="doing"] .task-mark {
+  color: var(--accent);
+}
+
+.task-mark .task-doing {
+  fill: currentColor;
+  stroke: none;
+}
+
+.task-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 20px;
+}
+
+.task-title,
+.task-note {
+  overflow-wrap: anywhere;
+}
+
+.task[data-state="done"] .task-title {
+  color: var(--fg-faint);
+  text-decoration: line-through;
+}
+
+.task-note {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: 18px;
+  white-space: pre-wrap;
+}
+
+.task-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: 18px;
+}
+
+.task-about [data-late] {
+  color: var(--danger);
+}
+
+.task-who {
+  color: var(--accent);
+}
+
+.task-editing {
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+}
+
+.task-editing .tasks-field {
+  align-self: stretch;
+  margin: 0;
+}
+
+.task-editing textarea.tasks-field {
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  line-height: 18px;
+  resize: none;
+}
+
+.tasks-foot {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* Beside the text there is room for the first line of keys only. */
+.tasks[data-panel="side"] .tasks-foot {
+  row-gap: 20px;
+  height: 33px;
 }

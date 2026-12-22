@@ -257,6 +257,7 @@ mod tests {
         };
 
         use rusqlite::Connection;
+        use serde_json::{Value, json};
 
         use crate::{
             store::Store,
@@ -344,7 +345,7 @@ mod tests {
         let sync = |store: &Store| {
             let done = round(store);
             assert!(done.failure.is_none(), "{:?}", done.failure);
-            done.touched
+            done.touched.library
         };
         let library = |store: &Store| {
             let mut library: Vec<_> = store
@@ -407,6 +408,35 @@ mod tests {
         assert!(library(&mac).iter().any(
             |item| item.0.starts_with("Renamed on the PC (PC, 20") && item.1 == "the PC's text"
         ));
+
+        // Tasks and their views cross beside the texts, and two notes are joined.
+        let members = |value: Value| value.as_object().unwrap().clone();
+        let task = mac
+            .add_task(&members(
+                json!({ "title": "Görev ✓", "note": "start", "tags": ["iş"] }),
+            ))
+            .unwrap();
+        mac.save_task_view(None, "Work", "#iş").unwrap();
+        sync(&mac);
+        sync(&pc);
+        assert_eq!(pc.tasks().unwrap(), std::slice::from_ref(&task));
+        assert_eq!(pc.task_views().unwrap(), mac.task_views().unwrap());
+        let change = |store: &Store, value: Value| {
+            store.change_task(&task.id, &members(value)).unwrap();
+        };
+        change(&mac, json!({ "note": "the Mac's", "state": "done" }));
+        change(&pc, json!({ "note": "the PC's", "day": "2026-12-22" }));
+        for store in [&mac, &pc, &mac] {
+            sync(store);
+        }
+        let agreed = mac.tasks().unwrap().remove(0);
+        assert_eq!(pc.tasks().unwrap(), std::slice::from_ref(&agreed));
+        assert_eq!(
+            (agreed.state.as_str(), agreed.day.is_some()),
+            ("done", true)
+        );
+        assert!(agreed.note.starts_with("the Mac's\n\n— PC, 20"));
+        assert!(agreed.note.ends_with("\nthe PC's"));
 
         // A removal crosses too.
         mac.remove_item(&kept.id).unwrap();
