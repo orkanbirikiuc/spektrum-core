@@ -37,7 +37,15 @@ function fakeCore() {
     tasks: async () => [...tasks.values()],
     addTask: async (task) => {
       made += 1;
-      const blank = { tags: [], who: null, by: null, state: "open", day: null, done_at: null };
+      const blank = {
+        tags: [],
+        who: null,
+        by: null,
+        state: "open",
+        day: null,
+        done_at: null,
+        comments: [],
+      };
       const rank = String.fromCharCode(97 + made);
       const id = `t${made}`;
       const added = {
@@ -75,6 +83,19 @@ function fakeCore() {
       if (!task) throw new Error("not removed");
       tasks.set(id, task);
       return task;
+    },
+    addTaskComment: async (id, text) => {
+      const task = held(id);
+      const comment = { id: `c${task.comments.length}`, by: null, text, created_at: 0 };
+      const next = { ...task, comments: [...task.comments, comment] };
+      tasks.set(id, next);
+      return next;
+    },
+    removeTaskComment: async (id, comment) => {
+      const task = held(id);
+      const next = { ...task, comments: task.comments.filter((each) => each.id !== comment) };
+      tasks.set(id, next);
+      return next;
     },
     taskViews: async () => views,
     saveTaskView: async (id, name, query) => {
@@ -264,4 +285,22 @@ test("I puts a task into the text, and what sync brings is shown", async () => {
   await core.api.addTask({ title: "from the PC" });
   await act(async () => core.sync());
   expect(rows()).toEqual(["one", "from the PC"]);
+});
+
+test("C comments once, beside what an agent said, and undo takes the comment back", async () => {
+  const { core, press, type, host, stored, section } = await open(["one"]);
+  const said = { id: "a1", by: "claude", text: "Which branch?", created_at: 0 };
+  core.tasks.set("t1", { ...(core.tasks.get("t1") as Task), comments: [said] });
+  await act(async () => core.sync());
+
+  await press("c");
+  await type("The main one");
+  await press("Enter");
+  const comments = () =>
+    [...host.querySelectorAll(".task-comment")].map((each) => each.textContent);
+  expect(comments()).toEqual(["@claude Which branch?", "You The main one"]);
+  expect(document.activeElement).toBe(section.current);
+
+  await press("z", { ctrlKey: true });
+  expect(stored("one")?.comments).toEqual([said]);
 });

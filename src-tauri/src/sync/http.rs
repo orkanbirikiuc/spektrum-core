@@ -425,11 +425,15 @@ mod tests {
             store.change_task(&task.id, &members(value)).unwrap();
         };
         change(&mac, json!({ "note": "the Mac's", "state": "done" }));
+        mac.add_comment(&task.id, Some("claude"), "said here")
+            .unwrap();
+        pc.add_comment(&task.id, None, "and there").unwrap();
         change(&pc, json!({ "note": "the PC's", "day": "2026-12-22" }));
         for store in [&mac, &pc, &mac] {
             sync(store);
         }
         let agreed = mac.tasks().unwrap().remove(0);
+        assert_eq!(agreed.comments.len(), 2);
         assert_eq!(pc.tasks().unwrap(), std::slice::from_ref(&agreed));
         assert_eq!(
             (agreed.state.as_str(), agreed.day.is_some()),

@@ -32,7 +32,7 @@ const SHOWN_EVERY: Duration = Duration::from_secs(30);
 
 // The page hears these and asks for what changed.
 const LIBRARY_CHANGED: &str = "library-changed";
-const TASKS_CHANGED: &str = "tasks-changed";
+pub const TASKS_CHANGED: &str = "tasks-changed";
 const SYNC_CHANGED: &str = "sync-changed";
 
 #[derive(PartialEq)]

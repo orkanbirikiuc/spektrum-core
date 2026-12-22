@@ -4,7 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use tauri::State;
 use uuid::Uuid;
@@ -131,6 +131,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("the data was written by a newer spektrum (schema {found}, this build knows {known})")]
     NewerSchema { found: usize, known: usize },
+    #[error("the data is from an older spektrum. Open the app once to bring it up to date")]
+    OlderSchema,
     #[error("no buffer with id {0}")]
     NoSuchBuffer(String),
     #[error("no kept text with id {0}")]
@@ -141,6 +143,8 @@ pub enum Error {
     NoSuchTask(String),
     #[error("a task needs a title")]
     NoTitle,
+    #[error("a comment needs some text")]
+    NoComment,
     #[error("a view needs a name")]
     NoViewName,
     #[error("a task cannot hold that: {0}")]
@@ -203,7 +207,37 @@ impl Store {
         Self::with(connection)
     }
 
+    // The database of an app that may be running. It is left at the schema it
+    // has and never made, since both are the app's to do.
+    pub fn attach(path: &Path) -> Result<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut connection = Connection::open_with_flags(path, flags)?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
+        match schema_version(&connection)? {
+            found if found > MIGRATIONS.len() => Err(Error::NewerSchema {
+                found,
+                known: MIGRATIONS.len(),
+            }),
+            found if found < MIGRATIONS.len() => Err(Error::OlderSchema),
+            _ => Ok(Self {
+                connection: Mutex::new(connection),
+            }),
+        }
+    }
+
+    // Another number than last time says another process wrote to the database.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self
+            .connection()
+            .pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
     pub(crate) fn with(mut connection: Connection) -> Result<Self> {
+        // An agent's process may write too (src/agents.rs). A transaction that
+        // begins as a write waits its turn, where one that reads first and
+        // then writes would fail.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate(&mut connection)?;
         drop_blank_buffers(&mut connection)?;
         Ok(Self {

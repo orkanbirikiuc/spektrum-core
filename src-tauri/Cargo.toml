@@ -24,6 +24,9 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tauri-plugin-updater = "2.14"
 auto-launch = "0.6"
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io"] }
+dirs = "7"
+tokio = { version = "1", features = ["rt", "io-std", "io-util", "time"] }
 
 [dev-dependencies]
 tempfile = "3.27"

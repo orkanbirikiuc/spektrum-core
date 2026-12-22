@@ -136,6 +136,18 @@ const TASKS = (
   rank: `a${index}`,
   created_at: index,
   done_at: state === "done" ? Date.now() - index : null,
+  comments:
+    index === 0
+      ? [
+          {
+            id: "c1",
+            by: "claude",
+            text: "The totals differ by the tax. Which one is right?",
+            created_at: 1,
+          },
+          { id: "c2", by: null, text: "The one without it.", created_at: 2 },
+        ]
+      : [],
 }));
 
 mockWindows("main");
@@ -179,6 +191,8 @@ mockIPC(
       }
       case "item":
         return ITEMS.find((item) => item.id === args.id) ?? null;
+      case "agent_command":
+        return "/Applications/spektrum.app/Contents/MacOS/spektrum";
       case "tasks":
         return TASKS;
       case "task_views":
@@ -276,10 +290,11 @@ setTimeout(() => {
       break;
     case "sync":
     case "keys":
+    case "agents":
       press(",", "Comma");
       setTimeout(() => {
         const tabs = [...document.querySelectorAll<HTMLButtonElement>(".settings-tab")];
-        const wanted = params.get("show") === "keys" ? "Shortcuts" : "Sync";
+        const wanted = { keys: "Shortcuts", agents: "Agents" }[params.get("show") ?? ""] ?? "Sync";
         tabs.find((tab) => tab.textContent === wanted)?.click();
       }, 100);
       break;

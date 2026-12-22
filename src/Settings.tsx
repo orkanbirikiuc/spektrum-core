@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AgentSettings } from "./AgentSettings";
 import { cleanFontName, DEFAULT, FONTS, resized, SIZES } from "./appearance";
 import { chordFrom, showChord } from "./chord";
 import type { Summon } from "./core";
@@ -31,7 +32,7 @@ const LAYOUT_NOTES: Record<TabLayout, string> = {
   scroll: "Every tab on one line that scrolls.",
 };
 
-const SECTIONS = { general: "General", keys: "Shortcuts", sync: "Sync" } as const;
+const SECTIONS = { general: "General", keys: "Shortcuts", sync: "Sync", agents: "Agents" } as const;
 export type Section = keyof typeof SECTIONS;
 
 type Props = {
@@ -41,6 +42,9 @@ type Props = {
   onPrefs: (next: Prefs) => void;
   bindings: Bindings;
   sync: SyncApi;
+  // Where this copy of the app is, which is what an agent starts.
+  program: () => Promise<string>;
+  onCopy: (text: string) => Promise<void>;
   // The section to open with.
   section?: Section;
   onClose: () => void;
@@ -56,6 +60,8 @@ export function Settings({
   onPrefs,
   bindings,
   sync,
+  program,
+  onCopy,
   section: first = "general",
   onClose,
 }: Props) {
@@ -145,6 +151,7 @@ export function Settings({
         <div className="settings-pane">
           <h2 className="settings-heading">{SECTIONS[section]}</h2>
           {section === "sync" && <SyncSettings sync={sync} />}
+          {section === "agents" && <AgentSettings program={program} onCopy={onCopy} />}
           {section === "keys" && shortcuts()}
           {section === "general" && general()}
         </div>

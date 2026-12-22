@@ -31,6 +31,8 @@ const SYNC: SyncApi = {
   onChanged: core.onSyncChanged,
 };
 
+const copy = (text: string) => navigator.clipboard.writeText(text);
+
 // How long a word on what was just done stays in the title bar.
 const NOTICE_MS = 4000;
 
@@ -95,7 +97,7 @@ export function App() {
           },
           onKeep: (ask) => setOverlay({ kind: "keep", ask }),
           onNotice: say,
-          onCopy: (text) => navigator.clipboard.writeText(text),
+          onCopy: copy,
           onProblem: setProblem,
         });
         latest.current.workspace = opened;
@@ -324,6 +326,8 @@ export function App() {
           onPrefs={changePrefs}
           bindings={bindings}
           sync={SYNC}
+          program={core.agentCommand}
+          onCopy={copy}
           onClose={closeOverlay}
         />
       )}

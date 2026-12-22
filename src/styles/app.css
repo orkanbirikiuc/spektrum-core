@@ -1123,3 +1123,27 @@ kbd {
   row-gap: 20px;
   height: 33px;
 }
+
+.task-comment {
+  color: var(--fg-muted);
+  font-size: var(--text-small);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.task-commenting {
+  margin: var(--space-1) 0;
+}
+
+.settings-code {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}

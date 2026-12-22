@@ -14,7 +14,7 @@ use super::{
 use crate::{
     records::{self, Members},
     store::{Result, Store, now_ms},
-    tasks::{TASKS, VIEWS, is_task, is_view},
+    tasks::{COMMENTS, TASKS, VIEWS, is_comment, is_task, is_view},
 };
 
 // What this copy syncs. Kept texts have a table of their own. The others are
@@ -24,16 +24,18 @@ pub enum Collection {
     Items,
     Tasks,
     Views,
+    Comments,
 }
 
 impl Collection {
-    pub const ALL: [Self; 3] = [Self::Items, Self::Tasks, Self::Views];
+    pub const ALL: [Self; 4] = [Self::Items, Self::Tasks, Self::Views, Self::Comments];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Items => "items",
             Self::Tasks => TASKS,
             Self::Views => VIEWS,
+            Self::Comments => COMMENTS,
         }
     }
 
@@ -53,7 +55,7 @@ impl Touched {
     pub fn note(&mut self, collection: Collection, touched: bool) {
         match collection {
             Collection::Items => self.library |= touched,
-            Collection::Tasks | Collection::Views => self.tasks |= touched,
+            Collection::Tasks | Collection::Views | Collection::Comments => self.tasks |= touched,
         }
     }
 }
@@ -388,9 +390,7 @@ impl Store {
         for collection in Collection::ALL {
             let held = match collection {
                 Collection::Items => "SELECT id FROM items WHERE ?1 = ?1",
-                Collection::Tasks | Collection::Views => {
-                    "SELECT id FROM records WHERE collection = ?1"
-                }
+                _ => "SELECT id FROM records WHERE collection = ?1",
             };
             let mut statement = transaction.prepare(&format!(
                 "SELECT i.id FROM ({held}) i
@@ -534,7 +534,7 @@ fn held_here(
 ) -> Result<Option<Members>> {
     match collection {
         Collection::Items => item_here(connection, id, base),
-        Collection::Tasks | Collection::Views => records::read(connection, collection.name(), id),
+        _ => records::read(connection, collection.name(), id),
     }
 }
 
@@ -601,6 +601,7 @@ fn readable(collection: Collection, head: &Change) -> Option<Members> {
         Collection::Items => is_item(members),
         Collection::Tasks => is_task(members),
         Collection::Views => is_view(members),
+        Collection::Comments => is_comment(members),
     };
     fits.then(|| members.clone())
 }
@@ -704,7 +705,7 @@ fn apply(
                     key: NOTE,
                     mark: &mark,
                 },
-                Collection::Views => Text::None,
+                Collection::Views | Collection::Comments => Text::None,
             };
             let merged = merge(record.base.as_ref(), here.as_ref(), there.as_ref(), text);
             if let Some(copy) = &merged.copy {

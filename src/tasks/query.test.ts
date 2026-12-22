@@ -16,6 +16,7 @@ const task = (change: Partial<Task> = {}): Task => ({
   rank: "a",
   created_at: 0,
   done_at: null,
+  comments: [],
   ...change,
 });
 const holds = (query: string, change: Partial<Task>) => matches(task(change), parse(query, TODAY));

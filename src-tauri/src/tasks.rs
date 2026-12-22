@@ -4,6 +4,8 @@
 // do is a method of the store, apart from the commands, so that something
 // other than the window can call it.
 
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -19,6 +21,7 @@ use crate::{
 
 pub const TASKS: &str = "tasks";
 pub const VIEWS: &str = "task_views";
+pub const COMMENTS: &str = "task_comments";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Task {
@@ -34,6 +37,18 @@ pub struct Task {
     pub rank: String,
     pub created_at: i64,
     pub done_at: Option<i64>,
+    // What was said about it, the oldest first.
+    pub comments: Vec<Comment>,
+}
+
+// Added and never edited, so that two hands never write one text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Comment {
+    pub id: String,
+    // None is the owner.
+    pub by: Option<String>,
+    pub text: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -62,7 +77,7 @@ fn rank_of(members: &Members) -> String {
 }
 
 impl Task {
-    fn from(id: String, members: &Members) -> Self {
+    fn from(id: String, members: &Members, comments: Vec<Comment>) -> Self {
         let number = |key: &str| members.get(key).and_then(Value::as_i64);
         Self {
             id,
@@ -82,6 +97,7 @@ impl Task {
             rank: rank_of(members),
             created_at: number("created_at").unwrap_or(0),
             done_at: number("done_at"),
+            comments,
         }
     }
 }
@@ -102,6 +118,11 @@ pub fn is_task(members: &Members) -> bool {
             "created_at" | "done_at" => value.is_null() || value.is_i64(),
             _ => true,
         })
+}
+
+pub fn is_comment(members: &Members) -> bool {
+    members.get("task").is_some_and(Value::is_string)
+        && members.get("text").is_some_and(Value::is_string)
 }
 
 pub fn is_view(members: &Members) -> bool {
@@ -134,10 +155,40 @@ fn set(members: &mut Members, change: &Members, now: i64) -> Result<()> {
     Ok(())
 }
 
+// Every comment, by the task it is of.
+fn comments(connection: &Connection) -> Result<HashMap<String, Vec<Comment>>> {
+    let mut by_task: HashMap<String, Vec<Comment>> = HashMap::new();
+    for (id, members) in records::list(connection, COMMENTS)? {
+        let created_at = members.get("created_at").and_then(Value::as_i64);
+        let task = text(&members, "task").unwrap_or_default();
+        by_task.entry(task).or_default().push(Comment {
+            id,
+            by: text(&members, "by"),
+            text: text(&members, "text").unwrap_or_default(),
+            created_at: created_at.unwrap_or(0),
+        });
+    }
+    for comments in by_task.values_mut() {
+        comments.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    }
+    Ok(by_task)
+}
+
+fn read(connection: &Connection, id: &str) -> Result<Task> {
+    let members =
+        records::read(connection, TASKS, id)?.ok_or_else(|| Error::NoSuchTask(id.to_owned()))?;
+    let comments = comments(connection)?.remove(id).unwrap_or_default();
+    Ok(Task::from(id.to_owned(), &members, comments))
+}
+
 fn ordered(connection: &Connection) -> Result<Vec<Task>> {
+    let mut comments = comments(connection)?;
     let mut tasks: Vec<_> = records::list(connection, TASKS)?
         .into_iter()
-        .map(|(id, members)| Task::from(id, &members))
+        .map(|(id, members)| {
+            let comments = comments.remove(&id).unwrap_or_default();
+            Task::from(id, &members, comments)
+        })
         .collect();
     tasks.sort_by(|a, b| (&a.rank, &a.id).cmp(&(&b.rank, &b.id)));
     Ok(tasks)
@@ -177,7 +228,7 @@ impl Store {
         let id = Uuid::now_v7().to_string();
         records::write(&transaction, TASKS, &id, &task, now)?;
         transaction.commit()?;
-        Ok(Task::from(id, &task))
+        Ok(Task::from(id, &task, Vec::new()))
     }
 
     pub fn change_task(&self, id: &str, change: &Members) -> Result<Task> {
@@ -191,8 +242,9 @@ impl Store {
         if task != before {
             records::write(&transaction, TASKS, id, &task, now)?;
         }
+        let task = read(&transaction, id)?;
         transaction.commit()?;
-        Ok(Task::from(id.to_owned(), &task))
+        Ok(task)
     }
 
     // Puts a task right after another one in the order, or right before it.
@@ -225,9 +277,31 @@ impl Store {
     pub fn restore_task(&self, id: &str) -> Result<Task> {
         let connection = self.connection();
         records::restore(&connection, TASKS, id, now_ms())?;
-        records::read(&connection, TASKS, id)?
-            .map(|members| Task::from(id.to_owned(), &members))
-            .ok_or_else(|| Error::NoSuchTask(id.to_owned()))
+        read(&connection, id)
+    }
+
+    pub fn add_comment(&self, task: &str, by: Option<&str>, said: &str) -> Result<Task> {
+        let said = said.trim();
+        if said.is_empty() {
+            return Err(Error::NoComment);
+        }
+        let now = now_ms();
+        let connection = self.connection();
+        read(&connection, task)?;
+        let Value::Object(comment) =
+            json!({ "task": task, "by": by, "text": said, "created_at": now })
+        else {
+            unreachable!("an object was written above")
+        };
+        let id = Uuid::now_v7().to_string();
+        records::write(&connection, COMMENTS, &id, &comment, now)?;
+        read(&connection, task)
+    }
+
+    pub fn remove_comment(&self, task: &str, id: &str) -> Result<Task> {
+        let connection = self.connection();
+        records::remove(&connection, COMMENTS, id, now_ms())?;
+        read(&connection, task)
     }
 
     pub fn task_views(&self) -> Result<Vec<View>> {
@@ -352,6 +426,26 @@ pub fn save_task_view(
 #[tauri::command(async)]
 pub fn remove_task_view(app: AppHandle, store: State<'_, Store>, id: String) -> Reply<()> {
     changed(&app, store.remove_task_view(&id))
+}
+
+#[tauri::command(async)]
+pub fn add_task_comment(
+    app: AppHandle,
+    store: State<'_, Store>,
+    task: String,
+    text: String,
+) -> Reply<Task> {
+    changed(&app, store.add_comment(&task, None, &text))
+}
+
+#[tauri::command(async)]
+pub fn remove_task_comment(
+    app: AppHandle,
+    store: State<'_, Store>,
+    task: String,
+    id: String,
+) -> Reply<Task> {
+    changed(&app, store.remove_comment(&task, &id))
 }
 
 #[cfg(test)]

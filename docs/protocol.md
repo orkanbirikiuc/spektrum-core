@@ -221,6 +221,17 @@ Things to do. Schema 1, encoding `json`. The payload is a JSON object. Only `tit
 
 When two devices wrote `note` differently, the merged note is H's text, a line that names the device and the date, and the device's text. If one of the two holds the other whole, it is taken alone. The merged record differs from H and so is pushed. When H's note replaces one it does not hold, by rule 6, the replaced record goes to the local history.
 
+## The collection `task_comments`
+
+What the owner and agents say about a task. Schema 1, encoding `json`. A comment is made once and never edited, so two sides never write one text. It may arrive before its task, and it outlives a task that is removed.
+
+| Member | Type | |
+|---|---|---|
+| `task` | string | The id of the task. |
+| `text` | string | |
+| `by` | string or null | Who said it. Null for the owner. |
+| `created_at` | integer | Milliseconds since 1970. |
+
 ## The collection `task_views`
 
 The owner's saved views of the tasks. Schema 1, encoding `json`.

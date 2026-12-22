@@ -1,3 +1,4 @@
+mod agents;
 mod autostart;
 mod library;
 mod measure;
@@ -14,6 +15,11 @@ mod window;
 use tauri::Manager;
 
 pub fn run() {
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    if agents::serve_if_asked(&context.config().identifier) {
+        return;
+    }
+
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             window::show(app);
@@ -56,6 +62,9 @@ pub fn run() {
             tasks::task_views,
             tasks::save_task_view,
             tasks::remove_task_view,
+            tasks::add_task_comment,
+            tasks::remove_task_comment,
+            agents::agent_command,
             sync::engine::sync_status,
             sync::engine::sync_connect,
             sync::engine::sync_disconnect,
@@ -81,10 +90,11 @@ pub fn run() {
             shortcut::start(handle);
             update::start(handle);
             sync::engine::start(handle);
+            agents::watch(handle);
             tray::create(handle)?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("spektrum failed to start");
 }
 

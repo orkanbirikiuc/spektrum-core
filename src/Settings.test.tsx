@@ -43,6 +43,7 @@ async function open(
 ) {
   const onChange = vi.fn(change);
   const onClose = vi.fn();
+  const onCopy = vi.fn(async (_text: string) => {});
   const read = async () => current;
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -61,6 +62,8 @@ async function open(
         onPrefs={onPrefs}
         bindings={bindingsFrom(prefs.keys)}
         sync={SYNC}
+        program={async () => "/Applications/spektrum.app/Contents/MacOS/spektrum"}
+        onCopy={onCopy}
         onClose={onClose}
       />,
     );
@@ -91,6 +94,7 @@ async function open(
   return {
     onChange,
     onClose,
+    onCopy,
     onPrefs,
     host,
     press,
@@ -245,4 +249,14 @@ test("the tabs are laid out as picked, and only the recent ones have a number", 
   await click("Lines");
   expect(onPrefs).toHaveBeenLastCalledWith({ ...DEFAULT_PREFS, tabLimit: 7, tabs: "lines" });
   expect(host.querySelector("[aria-label='More tabs']")).toBeNull();
+});
+
+test("the agents section gives the command that connects one", async () => {
+  const { host, click, onCopy } = await open();
+  await click("Agents");
+  const command = host.querySelector("code")?.textContent;
+  expect(command).toContain('-- "/Applications/spektrum.app/Contents/MacOS/spektrum" mcp --as');
+  await click("Copy");
+  expect(onCopy).toHaveBeenCalledExactlyOnceWith(command);
+  expect(host.textContent).toContain("Copied");
 });

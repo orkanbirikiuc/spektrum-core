@@ -13,7 +13,8 @@ chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
-npx vite --port 1421 --strictPort > "$out/server.log" 2>&1 &
+# The dev build may run its own server on this project, on another port.
+npx vite --bypass-lock --port 1421 --strictPort > "$out/server.log" 2>&1 &
 server=$!
 profile="$(mktemp -d)"
 trap 'kill "$server" 2> /dev/null; rm -rf "$profile"' EXIT
@@ -51,6 +52,7 @@ shot tasks-page "tabs=3&panel=page"
 shot tasks-view "tabs=3&panel=side&view=work"
 shot tasks-edit "tabs=3&panel=side&show=edit"
 shot settings-keys "show=keys"
+shot settings-agents "show=agents"
 shot long-title "tabs=2&title=A%20first%20line%20that%20goes%20on%20well%20past%20the%20width%20of%20its%20tab"
 shot find "show=find&q=deploy"
 shot switcher "show=switcher"

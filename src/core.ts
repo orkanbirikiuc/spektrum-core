@@ -46,6 +46,9 @@ export type Session = { buffers: Buffer[]; active: string | null; settings: stri
 // closed, and the line a search found it by.
 export type Closed = { id: string; head: string; excerpt: string | null; closed_at: number };
 
+// Something said about a task, by the owner when `by` is null.
+export type TaskComment = { id: string; by: string | null; text: string; created_at: number };
+
 // A thing to do. `who` is whose it is and `by` who made it, null for the
 // owner. `day` is the day it is meant for, as "2026-12-22".
 export type Task = {
@@ -61,11 +64,13 @@ export type Task = {
   rank: string;
   created_at: number;
   done_at: number | null;
+  // The oldest first.
+  comments: TaskComment[];
 };
 
 // The members a change sets. The others stay as they are.
 export type TaskChange = Partial<
-  Omit<Task, "id" | "created_at" | "note"> & { note: string | null }
+  Omit<Task, "id" | "created_at" | "note" | "comments"> & { note: string | null }
 >;
 
 // A saved view of the tasks. `query` is in the language of src/tasks/query.ts.
@@ -174,6 +179,19 @@ export function itemUsed(id: string): Promise<void> {
 
 export function itemGroups(): Promise<string[]> {
   return invoke("item_groups");
+}
+
+export function addTaskComment(task: string, text: string): Promise<Task> {
+  return invoke("add_task_comment", { task, text });
+}
+
+export function removeTaskComment(task: string, id: string): Promise<Task> {
+  return invoke("remove_task_comment", { task, id });
+}
+
+// Where this copy of the app is, which is what an agent starts.
+export function agentCommand(): Promise<string> {
+  return invoke("agent_command");
 }
 
 // Every task that was not removed, done ones too.

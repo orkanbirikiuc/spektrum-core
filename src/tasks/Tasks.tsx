@@ -55,6 +55,8 @@ export function Tasks(props: Props) {
   const [filter, setFilter] = useState<string>();
   const [selected, setSelected] = useState<{ id?: string; at: number }>({ at: 0 });
   const [editing, setEditing] = useState<string>();
+  // The task a comment is being written on.
+  const [commenting, setCommenting] = useState<string>();
   // The view being named: an id, or null for a new one.
   const [naming, setNaming] = useState<string | null>();
   const [all, setAll] = useState(false);
@@ -201,6 +203,9 @@ export function Tasks(props: Props) {
       case "e":
         setEditing(current.id);
         return true;
+      case "c":
+        setCommenting(current.id);
+        return true;
       case "s":
         void board.change(current.id, { state: current.state === "doing" ? "open" : "doing" });
         return true;
@@ -267,6 +272,12 @@ export function Tasks(props: Props) {
         onSelect={() => setSelected({ id: task.id, at: rows.indexOf(task) })}
         onToggle={() => toggle(task)}
         onEdit={() => setEditing(task.id)}
+        commenting={task.id === commenting}
+        onComment={(text, back) => {
+          void board.comment(task.id, text);
+          setCommenting(undefined);
+          if (back) focusList();
+        }}
       />
     );
 
@@ -429,6 +440,7 @@ export function Tasks(props: Props) {
             [showKeys("Enter"), "Edit"],
             ["S", "Start"],
             ["T", "Today"],
+            ["C", "Comment"],
             ["I", "Into the text"],
             [showKeys("Alt+ArrowUp"), "Move"],
             ["1–9", "View"],
@@ -453,10 +465,15 @@ type RowProps = {
   onSelect: () => void;
   onToggle: () => void;
   onEdit: () => void;
+  commenting: boolean;
+  // What was written, and whether the keyboard goes back to the list.
+  onComment: (text: string, back: boolean) => void;
 };
 
-function Row({ task, today, selected, onSelect, onToggle, onEdit }: RowProps) {
+function Row(props: RowProps) {
+  const { task, today, selected, onSelect, onToggle, onEdit, commenting, onComment } = props;
   const finished = task.state === "done";
+  const said = task.comments.length;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the panel around it has the keyboard and acts on the selected row
     <div
@@ -487,7 +504,12 @@ function Row({ task, today, selected, onSelect, onToggle, onEdit }: RowProps) {
       <span className="task-text">
         <span className="task-title">{task.title}</span>
         {selected && task.note && <span className="task-note">{task.note}</span>}
-        {(task.tags.length > 0 || task.who || (task.day && !finished) || task.note) && (
+        {(task.tags.length > 0 ||
+          task.by ||
+          task.who ||
+          (task.day && !finished) ||
+          task.note ||
+          said > 0) && (
           <span className="task-about">
             {task.day && !finished && (
               <span data-late={task.day < today || undefined}>{showDay(task.day, today)}</span>
@@ -496,11 +518,54 @@ function Row({ task, today, selected, onSelect, onToggle, onEdit }: RowProps) {
               <span key={tag}>#{tag}</span>
             ))}
             {task.who && <span className="task-who">@{task.who}</span>}
+            {task.by && task.by !== task.who && <span>by @{task.by}</span>}
             {task.note && !selected && <span>note</span>}
+            {said > 0 && !selected && <span>{said === 1 ? "1 comment" : `${said} comments`}</span>}
           </span>
         )}
+        {selected &&
+          task.comments.map((comment) => (
+            <span key={comment.id} className="task-comment">
+              <span className={comment.by ? "task-who" : undefined}>
+                {comment.by ? `@${comment.by}` : "You"}
+              </span>{" "}
+              {comment.text}
+            </span>
+          ))}
+        {commenting && <Commenting onDone={onComment} />}
       </span>
     </div>
+  );
+}
+
+// Enter and leaving keep what was written. Escape does too: nothing typed is lost.
+function Commenting({ onDone }: { onDone: (text: string, back: boolean) => void }) {
+  const [text, setText] = useState("");
+  // Going back to the list takes the focus from here, which must not say it twice.
+  const said = useRef(false);
+  const done = (back: boolean) => {
+    if (said.current) return;
+    said.current = true;
+    onDone(text, back);
+  };
+  return (
+    <input
+      className="tasks-field task-commenting"
+      aria-label="Comment"
+      placeholder="Comment"
+      spellCheck={false}
+      // biome-ignore lint/a11y/noAutofocus: the owner asked to comment on this task
+      autoFocus
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => done(false)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        event.preventDefault();
+        done(true);
+      }}
+    />
   );
 }
 

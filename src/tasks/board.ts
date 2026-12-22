@@ -9,6 +9,8 @@ export type TasksApi = {
   placeTask: (id: string, beside: string, after: boolean) => Promise<Task>;
   removeTask: (id: string) => Promise<void>;
   restoreTask: (id: string) => Promise<Task>;
+  addTaskComment: (task: string, text: string) => Promise<Task>;
+  removeTaskComment: (task: string, id: string) => Promise<Task>;
   taskViews: () => Promise<TaskView[]>;
   saveTaskView: (id: string | null, name: string, query: string) => Promise<TaskView>;
   removeTaskView: (id: string) => Promise<void>;
@@ -148,6 +150,19 @@ export class TaskBoard {
       const rank = this.find(id)?.rank;
       const task = this.learn(await this.api.placeTask(id, beside, after));
       this.undos.push(async () => this.learn(await this.api.changeTask(id, { rank })));
+      return task;
+    });
+  }
+
+  comment(id: string, text: string): Promise<Task | undefined> {
+    if (!text.trim()) return Promise.resolve(undefined);
+    return this.run(async () => {
+      const known = new Set(this.find(id)?.comments.map((comment) => comment.id));
+      const task = this.learn(await this.api.addTaskComment(id, text));
+      const added = task.comments.find((comment) => !known.has(comment.id) && comment.by === null);
+      if (added) {
+        this.undos.push(async () => this.learn(await this.api.removeTaskComment(id, added.id)));
+      }
       return task;
     });
   }
